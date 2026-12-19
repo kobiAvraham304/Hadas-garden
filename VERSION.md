@@ -1,3 +1,7 @@
+# 0.40.19
+
+Keep fixed-day permission when moving an existing shift between classrooms on the same day. Check destination restrictions and show the visible assignment on linked exchanges.
+
 # 0.40.18
 
 Apply approvals and schedule changes in a single transaction, recognize older day-off exchanges and reconcile hour changes against existing drafts.

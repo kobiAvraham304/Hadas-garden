@@ -232,13 +232,20 @@ module.exports = async function handler(req, res) {
     const visibleScheduleAbsences = fullScheduleViewer
       ? [...absenceMap.values()].sort((a, b) => `${a.absence_date}-${a.employee_id}`.localeCompare(`${b.absence_date}-${b.employee_id}`))
       : [];
+    // Keep the original snapshot intact for cancellation checks. Display the
+    // visible roster assignment when a linked shift has changed classrooms.
+    const visibleExchanges=new Map(visibleShiftPool.filter(row=>row.exchange_request_id).map(row=>[row.id,row]));
     requests = requests.map((request) => ({
       ...request,
       application_snapshot:request.application_snapshot ? {
         class_id:request.application_snapshot.class_id,
         requested_class_id:request.application_snapshot.requested_class_id,
         exchange_requested:request.application_snapshot.exchange_requested,
-        exchange_shifts:request.application_snapshot.exchange_shifts?.map(({shift_date,class_id,start_time,end_time})=>({shift_date,class_id,start_time,end_time})),
+        exchange_shifts:request.application_snapshot.exchange_shifts?.map(item=>{
+          const live=visibleExchanges.get(item.id);
+          const {shift_date,class_id,start_time,end_time}=live?.exchange_request_id===request.id && live.employee_id===request.requester_id ? live : item;
+          return {shift_date,class_id,start_time,end_time};
+        }),
       }:null,
       has_attachment: Boolean(request.attachment_path),
       attachment_path: undefined,
