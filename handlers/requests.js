@@ -41,7 +41,7 @@ async function swapCandidates(date, requesterId) {
   if (!validDate(date)) throw httpError(400,'יש לבחור תאריך תקין');
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
   const [employeesR, usersR, patternsR, dayOffRequestsR, unavailableRequestsR, shiftsR] = await Promise.all([
-    db().from('hadas_employees').select('id,full_name,job_title,fixed_day_off,is_schedulable,active').eq('active',true).eq('is_schedulable',true),
+    db().from('hadas_employees').select('id,full_name,job_title,fixed_day_off,is_schedulable,active,started_at,ended_at').eq('active',true).eq('is_schedulable',true),
     db().from('hadas_users').select('employee_id').eq('active',true),
     db().from('hadas_employee_weekly_patterns').select('employee_id,weekday,day_type').eq('weekday',weekday),
     db().from('hadas_requests').select('requester_id').eq('request_type','day_off').eq('request_date',date).in('status',['approved','applied']),
@@ -59,9 +59,9 @@ async function swapCandidates(date, requesterId) {
   const unavailable = new Set(unavailableRequests.filter((row) => date <= (row.request_end_date || row.request_date)).map((row) => row.requester_id));
   const scheduled = new Set(shifts.map((row) => row.employee_id));
   return employees.filter((employee) => {
-    if (employee.id === requesterId || !activeAccounts.has(employee.id) || scheduled.has(employee.id) || unavailable.has(employee.id)) return false;
+    if (employee.started_at>date || (employee.ended_at&&employee.ended_at<date) || employee.id === requesterId || !activeAccounts.has(employee.id) || scheduled.has(employee.id) || unavailable.has(employee.id)) return false;
     const pattern = patternByEmployee.get(employee.id);
-    return requestedOff.has(employee.id) || pattern === 'day_off' || (pattern === undefined && Number(employee.fixed_day_off) === weekday);
+    return requestedOff.has(employee.id) || pattern === 'day_off' || (pattern === undefined && employee.fixed_day_off!=null && Number(employee.fixed_day_off) === weekday);
   }).map(({ id,full_name,job_title }) => ({ id,full_name,job_title }));
 }
 
@@ -147,6 +147,14 @@ module.exports = async function handler(req,res) {
       payload.available_fixed_day_weekdays = payload.allow_schedule_on_day_off ? selectedDays : [];
       payload.preferred_fixed_day_weekday = payload.allow_schedule_on_day_off ? preferred : null;
       payload.available_fixed_day_weekday = payload.available_fixed_day_weekdays[0] ?? null;
+      if(payload.allow_schedule_on_day_off){
+        if(!selectedDays.length)throw httpError(400,'יש לבחור יום חופשי חלופי');
+        payload.status='pending';
+        payload.decided_by=null;
+        payload.decided_at=null;
+        payload.shift_id=null;
+        payload.application_snapshot={exchange_requested:true};
+      }
       let own = null;
       if (['late_start','early_finish'].includes(type)) {
         if (payload.shift_id) {
@@ -173,6 +181,12 @@ module.exports = async function handler(req,res) {
       } catch (error) {
         if (certificate) await deletePrivateFile(CERTIFICATE_BUCKET,certificate.path);
         throw error;
+      }
+      let exchangeError=null;
+      if(onBehalf&&payload.allow_schedule_on_day_off){
+        const result=await db().rpc('hadas_exchange_day_off',{p_request_id:request.id,p_actor_id:caller.employee.id,p_note:null});
+        if(result.error)exchangeError=result.error.message||'לא ניתן לבצע החלפה';
+        else request=result.data;
       }
       const postCreateTasks = [
         audit(caller.employee.id,'create','request',request.id,{ type,on_behalf:onBehalf,requester_id:requesterId }),
@@ -201,13 +215,13 @@ module.exports = async function handler(req,res) {
       }
       await Promise.all(postCreateTasks);
       let finalRequest=request;
-      if(onBehalf&&body.apply_now===true&&['leave','day_off'].includes(type)){
+      if(!payload.allow_schedule_on_day_off&&onBehalf&&body.apply_now===true&&['leave','day_off'].includes(type)){
         const rpc=await db().rpc('hadas_apply_approved_request',{p_request_id:request.id,p_actor_id:caller.employee.id});
         if(rpc.error)throw httpError(409,rpc.error.message||'הבקשה נשמרה אך לא ניתן היה להזרים אותה לשיבוץ');
         finalRequest=await getRequest(request.id)||request;
       }
-      await emitEvent('requests');
-      return send(res,201,{ ok:true,request:finalRequest });
+      await Promise.all([emitEvent('requests'),...(finalRequest.status==='applied'?[emitEvent('shifts'),emitEvent('calendar')]:[])]);
+      return send(res,201,{ ok:true,request:finalRequest,exchange_error:exchangeError });
     }
 
     const request = await getRequest(body.id);
@@ -247,11 +261,14 @@ module.exports = async function handler(req,res) {
       if (!['approved','rejected'].includes(body.status)) throw httpError(400,'החלטה לא תקינה');
       if (request.request_type === 'swap' && body.status === 'approved' && !request.target_approved) throw httpError(409,'העובד שנבחר עדיין לא אישר את ההחלפה');
       const managerNote = String(body.manager_note || '').trim() || null;
-      assertDb(await db().from('hadas_requests').update({ status:body.status,manager_note:managerNote,decided_by:caller.employee.id,decided_at:new Date().toISOString() }).eq('id',request.id).eq('status','pending').select('id').single(),'הבקשה כבר טופלה או נמחקה');
+      const exchange=body.status==='approved'&&request.application_snapshot?.exchange_requested===true;
+      if(!exchange)assertDb(await db().from('hadas_requests').update({ status:body.status,manager_note:managerNote,decided_by:caller.employee.id,decided_at:new Date().toISOString() }).eq('id',request.id).eq('status','pending').select('id').single(),'הבקשה כבר טופלה או נמחקה');
       if (body.status === 'approved') {
-        const applied = await db().rpc('hadas_apply_approved_request',{ p_request_id:request.id,p_actor_id:caller.employee.id });
+        const applied = exchange
+          ? await db().rpc('hadas_exchange_day_off',{p_request_id:request.id,p_actor_id:caller.employee.id,p_note:managerNote})
+          : await db().rpc('hadas_apply_approved_request',{ p_request_id:request.id,p_actor_id:caller.employee.id });
         if (applied.error) {
-          await db().from('hadas_requests').update({ status:'pending',decided_by:null,decided_at:null }).eq('id',request.id);
+          if(!exchange)await db().from('hadas_requests').update({ status:'pending',decided_by:null,decided_at:null }).eq('id',request.id);
           throw httpError(409,applied.error.message || 'הבקשה אושרה אך לא ניתן היה לעדכן את השיבוץ');
         }
         await clearRequestActionNotifications(request.id);

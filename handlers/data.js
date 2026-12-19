@@ -102,7 +102,7 @@ module.exports = async function handler(req, res) {
       db().from('hadas_attendance').select('*').eq('attendance_date', attendanceDate),
       attendanceDate === today ? Promise.resolve({ data:null, error:null }) : db().from('hadas_attendance').select('*').eq('attendance_date', today),
       db().from('hadas_requests').select('*').order('created_at', { ascending: false }).limit(500),
-      db().from('hadas_request_messages').select('*').order('created_at').limit(1500),
+      db().from('hadas_request_messages').select('*').order('created_at',{ascending:false}).limit(1500),
       db().from('hadas_schedule_acknowledgements').select('*').eq('week_start', weekStart),
       db().from('hadas_announcements').select('*').order('published_at', { ascending: false }).limit(200),
       db().from('hadas_announcement_recipients').select('*'),
@@ -234,6 +234,12 @@ module.exports = async function handler(req, res) {
       : [];
     requests = requests.map((request) => ({
       ...request,
+      application_snapshot:request.application_snapshot ? {
+        class_id:request.application_snapshot.class_id,
+        requested_class_id:request.application_snapshot.requested_class_id,
+        exchange_requested:request.application_snapshot.exchange_requested,
+        exchange_shifts:request.application_snapshot.exchange_shifts?.map(({shift_date,class_id,start_time,end_time})=>({shift_date,class_id,start_time,end_time})),
+      }:null,
       has_attachment: Boolean(request.attachment_path),
       attachment_path: undefined,
     }));
