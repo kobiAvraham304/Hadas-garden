@@ -33,16 +33,16 @@
   <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon-v0190.png?v=0190" sizes="180x180" />
   <link rel="manifest" href="/site.webmanifest?v=0405" />
-  <link rel="stylesheet" href="/styles.css?v=0416" />
+  <link rel="stylesheet" href="/styles.css?v=0417" />
   <link rel="stylesheet" href="/schedule-issues-v0403.css?v=0403" />
   <link rel="stylesheet" href="/patch-v025.css?v=0350" />
   <link rel="stylesheet" href="/push-v0372.css?v=0406" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
-  <script src="/app.js?v=0416" defer></script>
-  <script src="/work-ui-v0413.js?v=0416" defer></script>
-  <script src="/patch-v025.js?v=0416" defer></script>
+  <script src="/app.js?v=0417" defer></script>
+  <script src="/work-ui-v0413.js?v=0417" defer></script>
+  <script src="/patch-v025.js?v=0417" defer></script>
   <script src="/schedule-issues-v0403.js?v=0403" defer></script>
-  <script src="/push-v0372.js?v=0411" defer></script>
+  <script src="/push-v0372.js?v=0417" defer></script>
   <link rel="stylesheet" href="/library.css?v=0401" />
   <script src="/library.js?v=0401" defer></script>
   <link rel="preload" as="script" href="/patch-v026.js?v=0407">
@@ -419,9 +419,9 @@
   </dialog>
 
   <dialog id="requestDialog" class="modal">
-    <form id="requestForm" method="dialog" class="modal-card large-modal request-modal-v18">
+    <form id="requestForm" method="dialog" autocomplete="off" class="modal-card large-modal request-modal-v18">
       <div class="modal-heading"><div><p class="eyebrow">בקשה חדשה</p><h3 id="requestDialogTitle">מה תרצו לבקש?</h3><p id="requestTypeHelp" class="muted">חופשה מתוכננת מראש למספר ימים.</p></div><button type="button" class="icon-btn close-dialog" aria-label="סגירה">×</button></div>
-      <label id="requestRequesterField" class="request-on-behalf-field manager-only hidden"><span>הבקשה עבור</span><select name="requester_id"><option value="">בחירת עובד</option></select><small>הבקשה תתועד בכרטיס העובד ותסומן כהוזנה על ידי הנהלת המעון.</small></label>
+      <label id="requestRequesterField" class="request-on-behalf-field hidden"><span>הבקשה עבור</span><select name="requester_id"><option value="">בחירת עובד</option></select><small>הבקשה תתועד בכרטיס העובד ותסומן כהוזנה על ידי הנהלת המעון.</small></label>
       <input type="hidden" name="manager_apply_now" value="false" />
       <div class="request-step"><span>1</span><div><strong>בחירת סוג הבקשה</strong><small>כל סוג מציג רק את השדות שנחוצים לו.</small></div></div>
       <fieldset class="request-type-picker"><legend class="sr-only">סוג בקשה</legend><div class="request-type-grid">
@@ -452,7 +452,7 @@
           </fieldset>
         </div>
         <div id="leaveManualReminder" class="notice warn full-field hidden"><strong>תזכורת:</strong> בחופשה של יותר מיומיים רצופים יש למלא גם טופס בקשת חופשה ידני.</div>
-        <fieldset id="leaveDayOffField" class="day-off-exchange-box full-field hidden"><legend>החלפה חד־פעמית של יום חופשי</legend><p>לעבוד ביום החופשי הקבוע במקום יום החופש המבוקש באותו שבוע?</p><div class="compact-radio-row"><label><input type="radio" name="allow_schedule_on_day_off" value="false" checked /><span>לא, להשאיר את ימי החופש</span></label><label><input type="radio" name="allow_schedule_on_day_off" value="true" /><span>כן, להחליף</span></label></div><div id="fixedDayOffChoice" class="fixed-day-off-choice hidden"><strong>באילו ימים חופשיים קבועים ניתן לעבוד? אפשר לבחור כמה</strong><p id="exchangePreview" aria-live="polite"></p><div id="fixedDayOffOptions" class="weekday-choice-grid"></div><input type="hidden" name="available_fixed_day_weekday" /><details class="day-off-preference"><summary>＋ הוספת יום מועדף (לא חובה)</summary><label>עדיפות מבין הימים שנבחרו<select name="preferred_fixed_day_weekday"><option value="">ללא עדיפות</option></select></label></details></div></fieldset>
+        <fieldset id="leaveDayOffField" class="day-off-exchange-box full-field hidden"><legend>החלפה חד־פעמית של יום חופשי</legend><p>לעבוד ביום החופשי הקבוע במקום יום החופש המבוקש באותו שבוע?</p><div class="compact-radio-row"><label><input type="radio" name="allow_schedule_on_day_off" value="false" checked /><span>לא, בלי החלפה</span></label><label><input type="radio" name="allow_schedule_on_day_off" value="true" /><span>כן, להחליף</span></label></div><div id="fixedDayOffChoice" class="fixed-day-off-choice hidden"><strong>באיזה יום לעבוד במקום? אפשר לסמן כמה חלופות</strong><p id="exchangePreview" aria-live="polite"></p><div id="fixedDayOffOptions" class="weekday-choice-grid"></div><input type="hidden" name="available_fixed_day_weekday" /><details class="day-off-preference"><summary>＋ הוספת יום מועדף (לא חובה)</summary><label>עדיפות מבין הימים שנבחרו<select name="preferred_fixed_day_weekday"><option value="">ללא עדיפות</option></select></label></details></div></fieldset>
         <label class="request-start hidden">שעת התחלה מבוקשת<input name="requested_start" type="time" /></label>
         <label class="request-end hidden">שעת סיום מבוקשת<input name="requested_end" type="time" /></label>
         <label class="shift-choice-field hidden full-field">השיבוץ הרלוונטי<select name="shift_id"></select></label>
@@ -460,7 +460,8 @@
         <label class="sick-attachment hidden full-field upload-field"><span>אישור מחלה</span><input name="sick_certificate" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" /><small>PDF או תמונה עד 3MB. הקובץ גלוי רק למגיש הבקשה ולהנהלה.</small></label>
         <label class="full-field"><span>פירוט או הערה</span><textarea name="reason" rows="3" placeholder="אפשר להוסיף מידע שיעזור לטפל בבקשה"></textarea></label>
       </div>
-      <div class="modal-actions"><button type="button" class="ghost-btn close-dialog">ביטול</button><button class="primary-btn" value="default">שליחת הבקשה</button></div>
+      <div id="requestError" role="alert" hidden></div>
+      <div class="modal-actions"><button type="button" class="ghost-btn close-dialog">ביטול</button><button type="submit" class="primary-btn" value="default">שליחת הבקשה</button></div>
     </form>
   </dialog>
 

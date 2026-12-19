@@ -1395,3 +1395,110 @@ button,.nav-btn,.filter-chip,.request-type-card{touch-action:manipulation}
 .work-approval-summary span{display:grid;place-items:center;width:24px;height:24px;flex:none;background:#d5eddf;border-radius:50%}
 @media(max-width:520px){.work-approval-dialog .modal-card{padding:17px 13px}.work-class-choices{gap:6px}.work-class-card{min-height:99px;padding:10px 4px;border-radius:12px}.work-class-card strong{font-size:.82rem}.work-class-card small{font-size:.57rem}.work-day-box{padding:12px}}
 @media(prefers-reduced-motion:reduce){.work-class-card{transition:none}}
+
+/* 0.40.17 — shared motion, focus and mobile request form */
+:root {
+  --hadas-motion: cubic-bezier(.2,.72,.24,1);
+  --hadas-focus: #555ab9;
+}
+body :is(button,[role="button"],summary,a):focus-visible {
+  outline:3px solid var(--hadas-focus);outline-offset:3px;
+}
+body :is(input,textarea,select):focus-visible {
+  outline:2px solid var(--hadas-focus);outline-offset:2px;
+}
+body :is(.primary-btn,.secondary-btn,.ghost-btn,.danger-btn,.nav-btn,.filter-chip,.icon-btn,.weekday-choice,.request-type-card) {
+  touch-action:manipulation;
+  transition:background-color .16s,border-color .16s,box-shadow .16s,color .16s,scale .13s var(--hadas-motion);
+}
+@media (hover:hover) and (pointer:fine) {
+  body :is(.primary-btn,.secondary-btn,.weekday-choice,.request-type-card):not(:disabled):hover {
+    box-shadow:0 4px 14px #3b42721c;
+    border-color:#a6aaeb;
+  }
+  body :is(.employee-card,.request-card,.task-card,.announcement-card,.lib-card):focus-within {
+    border-color:#a6aaeb;
+  }
+}
+@keyframes hadasView { from {opacity:.55;translate:0 5px} to {opacity:1;translate:0 0} }
+@keyframes hadasDialog { from {opacity:.55;translate:0 10px} to {opacity:1;translate:0 0} }
+@keyframes hadasFade { from {opacity:0} to {opacity:1} }
+@keyframes hadasSelect { 0% {scale:.98} 100% {scale:1} }
+@media (prefers-reduced-motion:no-preference) {
+  body #appShell .panel.active {animation:hadasView .19s var(--hadas-motion)}
+  body dialog[open]>.modal-card,body .lib-dialog[open] {animation:hadasDialog .2s var(--hadas-motion)}
+  body dialog[open]::backdrop {animation:hadasFade .16s ease-out}
+  body :is(.primary-btn,.ghost-btn,.danger-btn,.secondary-btn,.filter-chip,.icon-btn,.nav-btn,.weekday-choice):enabled:active {scale:.965}
+  body :is(.request-type-card,.work-class-choice,.compact-radio-row label):has(input:checked),
+  body .weekday-choice.selected {animation:hadasSelect .15s var(--hadas-motion)}
+  body :is(.mobile-more-menu,.request-details,.toast,#fixedDayOffChoice,#requestError):not(.hidden):not([hidden]) {animation:hadasFade .18s ease-out}
+  body details[open]>:not(summary) {animation:hadasFade .16s ease-out}
+}
+@media (prefers-reduced-motion:reduce) {
+  html,body,body *,body *::before,body *::after,dialog::backdrop {
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important;
+  }
+}
+#requestForm {scroll-padding-block:105px 94px;overscroll-behavior:contain}
+#requestForm :is(fieldset,.request-type-grid,.request-details,.fixed-day-off-choice,.request-date-panel) {
+  min-inline-size:0;max-inline-size:100%;box-sizing:border-box;
+}
+#requestForm #leaveDayOffField {background:#f8f9ff;border:1px solid #d9dcf5;border-radius:16px;color:#30365a}
+#requestForm #leaveDayOffField legend {font-size:.96rem;color:#414980;font-weight:750;padding-inline:6px}
+#requestForm #leaveDayOffField>p {font-size:.88rem;color:#535975;line-height:1.45}
+#requestForm .compact-radio-row label {min-height:44px;cursor:pointer;border-radius:12px}
+#requestForm .compact-radio-row label:has(input:checked) {border-color:#757bd7;background:#eeefff;color:#303777}
+#requestForm #fixedDayOffChoice {border-color:#d8dbf3}
+#requestForm #fixedDayOffChoice>strong {font-size:.86rem;line-height:1.45}
+#requestForm #exchangePreview {
+  display:flex;flex-wrap:wrap;gap:6px;color:#444965;
+  margin:10px 0;font-size:.86rem;line-height:1.45;
+}
+#exchangePreview>span {display:grid;flex:1 1 115px;padding:9px 11px;background:#fff4dd;color:#77460c;border-radius:11px}
+#exchangePreview>span+span {background:#def4ee;color:#155649}
+#exchangePreview strong {font-size:.97rem;font-variant-numeric:tabular-nums}
+#exchangePreview small {flex-basis:100%;font-size:.82rem}
+#requestForm #v026PreApprovedField {align-items:center;margin-block:12px;cursor:pointer}
+#requestForm #v026PreApprovedField input {inline-size:23px!important;block-size:23px!important;min-block-size:23px!important;margin:0}
+#requestForm #v026PreApprovedField small {font-size:.84rem;color:#4b516e}
+#requestError {background:#fff1ef;border:1px solid #f4cac2;border-radius:12px;color:#8d2a1e;padding:11px;margin-block:10px;font-size:.92rem}
+#requestError[hidden] {display:none!important}
+@media(max-width:760px){
+  #requestDialog[open] #requestForm {
+    height:100%!important;overflow-y:auto!important;overflow-x:hidden!important;
+    -webkit-overflow-scrolling:touch;padding-bottom:0!important;
+  }
+  #requestForm .modal-actions {
+    inset-block-end:0!important;bottom:0!important;margin-block:10px 0!important;
+    padding-block:10px max(10px,env(safe-area-inset-bottom))!important;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.75fr)!important;
+    background:#fff!important;box-shadow:0 -3px 14px #30365a0e;
+  }
+  #requestForm .modal-actions button {min-height:48px!important;font-size:.92rem!important}
+  #requestForm .modal-heading {padding-top:max(10px,env(safe-area-inset-top))!important}
+  #requestForm .request-date-panel:has(.request-range-end.hidden) {grid-template-columns:minmax(0,1fr)!important}
+  #requestForm :is(input[type=date],input[type=time],select) {inline-size:100%!important;min-width:0!important;min-height:46px!important}
+  #requestForm .compact-radio-row {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #requestForm .compact-radio-row label {padding:7px;gap:5px;font-size:.86rem}
+  #requestForm .compact-radio-row input {flex:none;inline-size:20px!important;block-size:20px!important}
+  #requestForm .weekday-choice-grid:has(>:only-child){grid-template-columns:1fr}
+  #requestForm .request-type-card strong {font-size:.92rem!important}
+  #requestForm .request-type-card small {font-size:.78rem!important;color:#545c76}
+  #requestForm .request-type-card b {display:none}
+  #requestForm textarea {min-height:70px;height:76px}
+}
+#requestForm #v026PreApprovedField:not(.hidden) {
+  display:flex!important;align-items:center;gap:12px;padding:12px 14px;
+  border-radius:15px;border:1px solid #dae0ed;background:#f9faff;
+}
+#requestForm #v026PreApprovedField:has(input:checked) {background:#eef9f5;border-color:#abd9ca}
+#requestForm #v026PreApprovedField input {flex:0 0 23px;accent-color:#247960}
+#requestForm #v026PreApprovedField span {display:grid;gap:3px;line-height:1.4}
+#requestForm #v026PreApprovedField strong {font-size:.99rem;color:#30365a}
+#requestForm #v026PreApprovedField:has(input:checked) strong {color:#195c4c}
+#requestForm #fixedDayOffOptions:has(>:only-child)+input+.day-off-preference,
+#requestForm #fixedDayOffChoice:has(.weekday-choice:only-child)>.day-off-preference {display:none}
+#requestForm #fixedDayOffChoice:has(.weekday-choice:only-child)>strong,
+#requestForm #fixedDayOffChoice:has(.weekday-choice:only-child)>#fixedDayOffOptions {display:none}
+#requestForm #exchangePreview[hidden]{display:none}

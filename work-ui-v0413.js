@@ -6,7 +6,15 @@
   function syncWorkSubmitLabel() {
     const button=document.querySelector('#requestForm button[value="default"]');
     const approved=document.querySelector('#v026PreApprovedField input[name="pre_approved"]')?.checked;
-    if(button&&!button.disabled)button.textContent=selectedRequestType()==='work'&&isOnBehalf()&&approved?'אישור ושיבוץ בטיוטה':'שליחת הבקשה';
+    const type=selectedRequestType(), leave=['leave','day_off'].includes(type);
+    const exchange=leave&&document.querySelector('#requestForm [name="allow_schedule_on_day_off"]:checked')?.value==='true';
+    const approval=document.getElementById('v026PreApprovedField');
+    if(approval&&leave&&isOnBehalf()){
+      approval.querySelector('small').textContent=approved?
+        'השיבוץ יתעדכן בטיוטה עם שליחת הבקשה.':'הבקשה תישמר בהמתנה עד לאישור ההנהלה.';
+    }
+    if(button&&!button.disabled)button.textContent=isOnBehalf()&&approved&&type==='work'?'אישור ושיבוץ בטיוטה':
+      isOnBehalf()&&approved&&leave?(exchange?'אישור והחלפה':'אישור ועדכון בטיוטה'):'שליחת הבקשה';
   }
   function renderWorkClassChoices(form,visible) {
     const field=document.getElementById('workRequestClassField');
@@ -43,7 +51,7 @@
         if(checkbox&&!checkbox.disabled)checkbox.checked=true;
         syncWorkSubmitLabel();
       });
-    }else requestAnimationFrame(syncWorkSubmitLabel);
+    }else requestAnimationFrame(()=>queueMicrotask(syncWorkSubmitLabel));
     previousRequestType=type;
     if(!work){daysSequence++;return;}
     if(!form.elements.requested_start.value)form.elements.requested_start.value=trimTime(state.settings?.opening_time)||'07:30';
@@ -187,7 +195,8 @@
     });
     document.getElementById('workApprovalForm')?.addEventListener('submit',submit);
     document.getElementById('requestForm')?.addEventListener('change',event=>{
-      if(event.target.name==='pre_approved')syncWorkSubmitLabel();
+      if(['pre_approved','allow_schedule_on_day_off','requester_id'].includes(event.target.name))syncWorkSubmitLabel();
+      if(event.target.name==='request_type')requestAnimationFrame(syncWorkSubmitLabel);
     });
   });
 })();

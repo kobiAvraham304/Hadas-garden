@@ -83,10 +83,11 @@
   }
   async function maybeShowOnboarding(){
     const shell=document.getElementById('appShell');
-    if(!shell||shell.classList.contains('hidden')||shouldDelayPrompt())return;
+    const busy=()=>document.hidden||document.querySelector('dialog[open]')||shell?.classList.contains('hidden');
+    if(!shell||busy()||shouldDelayPrompt())return;
     if(isIOS&&!standalone()){configureOnboarding().showModal();return;}
     if(!supported)return;
-    try{const reg=await ensureRegistration();currentSubscription=await reg.pushManager.getSubscription();if(currentSubscription&&Notification.permission==='granted'){writeOnboarding('enabled');return;}configureOnboarding().showModal();}catch{}
+    try{const reg=await ensureRegistration();currentSubscription=await reg.pushManager.getSubscription();if(currentSubscription&&Notification.permission==='granted'){writeOnboarding('enabled');return;}if(!busy())configureOnboarding().showModal();}catch{}
   }
   function scheduleOnboarding(){clearTimeout(onboardingTimer);onboardingTimer=setTimeout(()=>maybeShowOnboarding().catch(()=>{}),900);}
 
