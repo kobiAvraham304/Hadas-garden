@@ -123,7 +123,8 @@ test('approved requests enter the schedule publication workflow atomically',()=>
   const requests=read('handlers/requests.js');
   const schema=read('supabase/schema.sql');
   const migration=read('supabase/update-v0.10.0.sql');
-  assert.match(requests,/\.rpc\(['"]hadas_apply_approved_request['"]/);
+  assert.match(requests,/\.rpc\(['"]hadas_approve_and_apply['"]/);
+  assert.match(schema,/perform public\.hadas_apply_approved_request\(r.id,p_actor_id\)/);
   assert.doesNotMatch(requests,/from\(['"]hadas_shifts['"]\)\.delete\(\)/);
   assert.match(requests,/action === 'apply'[\s\S]*emitEvent\('shifts'\)/);
   for(const sql of [schema,migration]){

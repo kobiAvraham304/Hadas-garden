@@ -86,8 +86,8 @@ test('decided requests stop looking pending, without hiding employee outcome not
 });
 test('release assets are versioned and retain existing scheduling module',()=>{
  const index=read('index.html'),boot=read('patch-v025.js');
- assert.equal(require('../package.json').version,'0.40.17');
- for(const file of ['app.js','patch-v025.js'])assert.ok(index.includes(file+'?v=0417')); assert.ok(index.includes('styles.css?v=0417')); assert.ok(index.includes('push-v0372.js?v=0417'));
- assert.match(boot,/const VERSION = '0\.40\.17'/);
+ assert.equal(require('../package.json').version,'0.40.18');
+ for(const file of ['app.js','patch-v025.js'])assert.ok(index.includes(file+'?v=0418')); assert.ok(index.includes('styles.css?v=0418')); assert.ok(index.includes('push-v0372.js?v=0418'));
+ assert.match(boot,/const VERSION = '0\.40\.18'/);
  assert.match(read('api/index.js'),/'shifts': require\('\.\.\/lib\/shifts-v039'\)/);
 });
