@@ -9,7 +9,7 @@ const { truthy } = require('../lib/requests-v030');
 const { syntheticLeaveRequestId } = require('../lib/calendar-v030');
 
 test('0.30 release layers remain available under the current release', () => {
-  assert.equal(JSON.parse(read('package.json')).version, '0.40.17');
+  assert.equal(JSON.parse(read('package.json')).version, '0.40.18');
   assert.match(read('VERSION.md'), /גרסה 0.35.0/);
   assert.match(read('handlers/health.js'), /schema_version === '0.40.0'/);
   assert.match(read('health.js'), /update-v0.40.0\.sql/);
@@ -32,7 +32,7 @@ test('0.30 manager preapproval is explicit and self requests remain server-guard
   assert.match(requests, /created\.status !== 'pending'/);
   assert.match(requests, /manager_preapproved/);
   assert.match(requests, /finishManagerPreapprovedSwap/);
-  assert.match(requests, /hadas_apply_approved_request/);
+  assert.match(requests, /hadas_approve_and_apply/);
   assert.match(requests, /target_approved/);
   assert.match(patch, /אישור מנהלת מראש/);
   assert.match(patch, /!onBehalf/);
@@ -102,7 +102,7 @@ test('0.30 runtime stays intact while physical entrypoints advance to v0.34', ()
   assert.match(read('patch-v030.js'), /const VERSION = '0\.30\.0'/);
   assert.match(read('patch-v030.js'), /PREVIOUS_PATCH = '\/patch-v029\.js\?v=0300'/);
   assert.match(read('patch-v030.css'), /patch-v029\.css\?v=0300/);
-  assert.match(entry, /const VERSION = '0\.40\.17'/);
+  assert.match(entry, /const VERSION = '0\.40\.18'/);
   assert.match(entry, /V026 = '\/patch-v026\.js\?v=0407'/);
   assert.match(entry, /V033 = '\/patch-v033\.js\?v=0407'/);
   assert.match(entry, /await loadScript\(V026, 'v026'\)/);

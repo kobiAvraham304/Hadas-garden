@@ -14,7 +14,7 @@ test('0.26 upgraded request and suggestion layers remain available under current
   const pkg = JSON.parse(read('package.json'));
   const api = read('api/index.js');
   const version = read('VERSION.md');
-  assert.equal(pkg.version, '0.40.17');
+  assert.equal(pkg.version, '0.40.18');
   assert.match(version, /גרסה 0.35.0/);
   assert.match(api, /'requests': require\('\.\.\/lib\/requests-v039'\)/);
   assert.match(read('lib/requests-v030.js'), /require\('\.\/requests-v028'\)/);
@@ -87,7 +87,7 @@ test('0.26 weekly export still provides a real PDF file implementation historica
 
 test('0.26 manager on-behalf request has explicit pre-approved semantics without bypassing swap consent', () => {
   const patch = read('patch-v026.js');
-  const requests = read('lib/requests-v026.js');
+  const requests = read('lib/requests-v026.js') + read('handlers/requests.js');
   assert.match(patch, /name=\"pre_approved\"/);
   assert.match(requests, /status: 'pending'/);
   assert.match(requests, /decided_by: null/);

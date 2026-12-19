@@ -1,3 +1,7 @@
+# 0.40.18
+
+Apply approvals and schedule changes in a single transaction, recognize older day-off exchanges and reconcile hour changes against existing drafts.
+
 # 0.40.17 — החלפה עם שיבוץ קיים וטופס נייד (2026-12-19)
 
 - החלפת יום חופשי יכולה להסתמך על משמרת תואמת שכבר שובצה. ביטול משאיר אותה במקום.

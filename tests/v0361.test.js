@@ -37,12 +37,12 @@ test('0.36 requests auto-apply after approval and no manual apply button remains
   const handler = read('handlers/requests.js');
   const app = read('app.js');
   const requestsV030 = read('lib/requests-v030.js');
-  assert.match(handler, /body\.status === 'approved'[\s\S]*hadas_apply_approved_request/);
+  assert.match(handler, /body\.status === 'approved'[\s\S]*hadas_approve_and_apply/);
   assert.match(handler, /emitEvent\('shifts'\)/);
   assert.doesNotMatch(app, />הזרמה לטיוטת השיבוץ<\/button>/);
   assert.match(app, /setTimeout\(\(\)=>refreshAll\(\)\.catch/);
   assert.match(requestsV030, /if \(!managerSubmitted\)/);
-  assert.match(requestsV030, /hadas_apply_approved_request/);
+  assert.match(requestsV030, /hadas_approve_and_apply/);
 });
 
 test('0.36 publication and errors stay visually unambiguous', () => {
@@ -60,8 +60,8 @@ test('0.36 current cache chain loads the validation/request hotfix', () => {
   const entry = read('patch-v025.js');
   const v033 = read('patch-v033.js');
   const v032 = read('patch-v032.js');
-  assert.match(index, /app\.js\?v=0417/);
-  assert.match(index, /patch-v025\.js\?v=0417/);
+  assert.match(index, /app\.js\?v=0418/);
+  assert.match(index, /patch-v025\.js\?v=0418/);
   assert.match(entry, /patch-v033\.js\?v=0407/);
   assert.match(entry, /patch-v0342\.js\?v=0409/);
   assert.match(v033, /patch-v032\.js\?v=0321hf10/);

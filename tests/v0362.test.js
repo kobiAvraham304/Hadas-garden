@@ -16,7 +16,7 @@ test('0.36 request UI hides technical applied state while preserving compatibili
   assert.match(app, /applied: 'אושר'/);
   assert.match(app, /\['approved','applied'\]\.includes\(request\.status\)/);
   assert.match(app, /requestStatusFilter==='applied'\) state\.requestStatusFilter='approved'/);
-  assert.match(handler, /hadas_apply_approved_request/);
+  assert.match(handler, /hadas_approve_and_apply/);
   assert.match(handler, /action === 'apply'/);
 });
 
@@ -72,8 +72,8 @@ test('0.36 hf8 cache chain delivers all changed request and shift layers', () =>
   const v033 = read('patch-v033.js');
   const v032 = read('patch-v032.js');
   const v031 = read('patch-v031.js');
-  assert.match(index, /app\.js\?v=0417/);
-  assert.match(index, /patch-v025\.js\?v=0417/);
+  assert.match(index, /app\.js\?v=0418/);
+  assert.match(index, /patch-v025\.js\?v=0418/);
   assert.match(entry, /patch-v026\.js\?v=0407/);
   assert.match(entry, /patch-v033\.js\?v=0407/);
   assert.match(entry, /patch-v0342\.js\?v=0409/);

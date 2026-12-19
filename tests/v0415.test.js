@@ -40,7 +40,7 @@ test('new work request submission displays accurate success or pending warning',
 
 test('release assets refresh and version matches package',()=>{
   const html=read('index.html');
-  assert.equal(require('../package.json').version,'0.40.17');
-  for(const value of ['/styles.css?v=0417','/app.js?v=0417',
-    '/work-ui-v0413.js?v=0417','/patch-v025.js?v=0417'])assert.ok(html.includes(value),value);
+  assert.equal(require('../package.json').version,'0.40.18');
+  for(const value of ['/styles.css?v=0418','/app.js?v=0418',
+    '/work-ui-v0413.js?v=0418','/patch-v025.js?v=0418'])assert.ok(html.includes(value),value);
 });
