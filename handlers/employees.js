@@ -50,6 +50,11 @@ function employeePayload(body) {
     if (!Number.isFinite(payload.employment_percent) || payload.employment_percent < 0 || payload.employment_percent > 200) throw httpError(400,'אחוז המשרה אינו תקין');
   }
   if (payload.default_start && payload.default_end && timeToMinutes(payload.default_end) <= timeToMinutes(payload.default_start)) throw httpError(400,'שעת הסיום חייבת להיות לאחר שעת ההתחלה');
+  if (payload.started_at != null) {
+    const date = new Date(payload.started_at+'T12:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.started_at) || !Number.isFinite(+date) || date.toISOString().slice(0,10)!==payload.started_at)
+      throw httpError(400,'תאריך תחילת העבודה אינו תקין');
+  }
   if (payload.started_at && payload.ended_at && payload.ended_at < payload.started_at) throw httpError(400,'תאריך הסיום אינו יכול להיות לפני תאריך ההתחלה');
   if (payload.assignment_mode !== undefined) {
     payload.assignment_mode = String(payload.assignment_mode || 'fixed');
@@ -220,6 +225,7 @@ module.exports = async function handler(req,res) {
       const phone = normalizePhone(body.phone);
       const role = ALLOWED_ROLES.has(body.role) ? body.role : 'employee';
       const payload = employeePayload({ ...body, active:true });
+      if (!payload.started_at) throw httpError(400,'יש לבחור תאריך תחילת עבודה');
       payload.contact_phone = phone;
       const employee = assertDb(await db().from('hadas_employees').insert(payload).select('*').single(), 'לא ניתן ליצור עובד');
       try {
@@ -254,6 +260,7 @@ module.exports = async function handler(req,res) {
       const employee=assertDb(employeeR,'העובד לא נמצא'); if(!employee) throw httpError(404,'העובד לא נמצא');
       const user=assertDb(userR,'המשתמש לא נמצא'); if(!user) throw httpError(404,'לא נמצא משתמש לכרטיס העובד');
 
+      if (employee.started_at && body.started_at!==undefined && !body.started_at) throw httpError(400,'יש לבחור תאריך תחילת עבודה');
       const nextRole = body.role !== undefined ? body.role : user.role;
       const nextActive = body.active !== undefined ? Boolean(body.active) : user.active;
       if (!ALLOWED_ROLES.has(nextRole)) throw httpError(400,'הרשאה לא תקינה');

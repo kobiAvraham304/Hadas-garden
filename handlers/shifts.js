@@ -76,6 +76,8 @@ async function validateShift(payload, id, overrideDayOff = false, overrideRules 
   ]);
   const employee = assertDb(employeeR, 'העובד לא נמצא'); const classItem = assertDb(classR, 'הכיתה לא נמצאה'); const settings = assertDb(settingsR, 'הגדרות המערכת לא נמצאו');
   const weeklyPatterns = assertDb(patternR, 'לא ניתן לבדוק את ימי העבודה הקבועים') || []; const requests=assertDb(requestsR,'לא ניתן לבדוק חופשות')||[];
+  if (employee?.started_at > payload.shift_date || (employee?.ended_at && employee.ended_at < payload.shift_date))
+    throw httpError(409,'התאריך מחוץ לתקופת העבודה של העובד');
   if (!employee?.active) throw httpError(409, 'העובד אינו פעיל');
   const title=String(employee.job_title||''); payload.shift_role=/(גננת|גנן)/.test(title)?'teacher':(title==='סייעת מובילה'||employee.can_lead)?'lead':'staff';
   if (employee.is_schedulable === false) throw httpError(409, 'העובד אינו מוגדר כחלק ממערך השיבוצים');
@@ -124,7 +126,8 @@ async function loadAutomaticScheduleData(weekStart) {
     db().from('hadas_app_settings').select('*').eq('id', 1).single(),
     db().from('hadas_employee_class_constraints').select('*'),
     db().from('hadas_employee_weekly_patterns').select('*'),
-    db().from('hadas_requests').select('*').in('request_type', ['leave', 'day_off', 'sick', 'early_finish', 'late_start']).in('status', ['approved', 'applied']).lte('request_date', weekEnd),
+    db().from('hadas_requests').select('*').in('request_type', ['leave', 'day_off', 'sick', 'early_finish', 'late_start']).in('status', ['approved', 'applied']).lte('request_date', weekEnd)
+      .or('request_date.gte.'+weekStart+',request_end_date.gte.'+weekStart),
     db().from('hadas_shifts').select('*').gte('shift_date', weekStart).lte('shift_date', weekEnd),
     db().from('hadas_shifts').select('*').gte('shift_date', previousStart).lte('shift_date', addDays(previousStart, 5)),
     db().from('hadas_calendar_events').select('id,title,description,event_date,event_type,is_general_day_off').eq('is_general_day_off', true).gte('event_date', weekStart).lte('event_date', weekEnd).order('event_date'),
@@ -169,15 +172,15 @@ function autoPattern(patterns,employeeId,date){const weekday=new Date(`${date}T1
 function autoAbsent(requests,employeeId,date){return requests.some((row)=>row.requester_id===employeeId&&['approved','applied'].includes(row.status)&&['leave','day_off','sick'].includes(row.request_type)&&row.request_date<=date&&date<=String(row.request_end_date||row.request_date));}
 function sanitizeManualGenerated(rows,data,selectedDates,callerId){
   if(!Array.isArray(rows))return null;const dateSet=new Set(selectedDates),employees=new Map(data.employees.map((e)=>[e.id,e])),classes=new Set(data.classes.map((c)=>c.id));const result=[];
-  for(const raw of rows){const employee=employees.get(String(raw.employee_id||''));const date=String(raw.shift_date||'');const classId=String(raw.class_id||'');const start=shortTime(raw.start_time),end=shortTime(raw.end_time);if(!employee||!employee.active||employee.is_schedulable===false||!dateSet.has(date)||!classes.has(classId)||!start||!end||timeToMinutes(end)<=timeToMinutes(start))throw httpError(400,'אחד מתיקוני השיבוץ האוטומטי אינו תקין');result.push({shift_date:date,class_id:classId,employee_id:employee.id,start_time:start,end_time:end,shift_role:autoRole(employee),status:'draft',public_note:String(raw.public_note||'').trim()||null,created_by:callerId});}
+  for(const raw of rows){const employee=employees.get(String(raw.employee_id||''));const date=String(raw.shift_date||'');const classId=String(raw.class_id||'');const start=shortTime(raw.start_time),end=shortTime(raw.end_time);if(!employee||!employee.active||employee.is_schedulable===false||employee.started_at>date||(employee.ended_at&&employee.ended_at<date)||!dateSet.has(date)||!classes.has(classId)||!start||!end||timeToMinutes(end)<=timeToMinutes(start))throw httpError(400,'אחד מתיקוני השיבוץ האוטומטי אינו תקין');result.push({shift_date:date,class_id:classId,employee_id:employee.id,start_time:start,end_time:end,shift_role:autoRole(employee),status:'draft',public_note:String(raw.public_note||'').trim()||null,created_by:callerId});}
   return result;
 }
 function buildManualAutomaticPlan(base,data,{weekStart,mode,selectedDates,manualGenerated,callerId}){
-  const generated=sanitizeManualGenerated(manualGenerated,data,selectedDates,callerId);if(!generated)return base;const selectedSet=new Set(selectedDates);const kept=mode==='fill'?data.existingShifts.map((r)=>({...r})):data.existingShifts.filter((r)=>!selectedSet.has(r.shift_date)).map((r)=>({...r}));const finalRows=[...kept,...generated];
+  const generated=sanitizeManualGenerated(manualGenerated,data,selectedDates,callerId);if(!generated)return base;const selectedSet=new Set(selectedDates);const kept=mode==='fill'?data.existingShifts.map((r)=>({...r})):data.existingShifts.filter((r)=>r.exchange_request_id||!selectedSet.has(r.shift_date)).map((r)=>({...r}));const finalRows=[...kept,...generated];
   const validation=validateWeek({shifts:finalRows,classes:data.classes,employees:data.employees,settings:data.settings,constraints:data.constraints,weeklyPatterns:data.patterns,requests:data.requests,weekStart});
   validation.errors=validation.errors.filter((item)=>!item.date||selectedSet.has(item.date));validation.warnings=validation.warnings.filter((item)=>!item.date||selectedSet.has(item.date));
   for(const row of generated){const employee=data.employees.find((e)=>e.id===row.employee_id),pattern=autoPattern(data.patterns,row.employee_id,row.shift_date);if(!employee||pattern?.day_type!=='as_needed')continue;const availability=employeeAvailability({employee,date:row.shift_date,patterns:data.patterns,requests:data.requests,settings:data.settings});const issue=partialAsNeededIssue({row,employee,availability});if(!issue)continue;const {severity,...publicIssue}=issue;(severity==='error'?validation.errors:validation.warnings).push(publicIssue);}
-  for(const date of selectedDates){for(const employee of data.employees.filter((e)=>e.active&&e.is_schedulable!==false&&e.assignment_mode!=='no_schedule')){const pattern=autoPattern(data.patterns,employee.id,date);if(pattern?.day_type!=='work'||autoAbsent(data.requests,employee.id,date))continue;if(!finalRows.some((row)=>row.employee_id===employee.id&&row.shift_date===date))validation.errors.push({code:'work_day_unscheduled',date,employee_id:employee.id,message:`${employee.full_name}: יום עבודה קבוע לא שובץ — יש לתקן לפני החלה`});}}
+  for(const date of selectedDates){for(const employee of data.employees.filter((e)=>e.active&&e.is_schedulable!==false&&e.assignment_mode!=='no_schedule')){const pattern=autoPattern(data.patterns,employee.id,date);if(employee.started_at>date||(employee.ended_at&&employee.ended_at<date)||pattern?.day_type!=='work'||autoAbsent(data.requests,employee.id,date))continue;if(!finalRows.some((row)=>row.employee_id===employee.id&&row.shift_date===date))validation.errors.push({code:'work_day_unscheduled',date,employee_id:employee.id,message:`${employee.full_name}: יום עבודה קבוע לא שובץ — יש לתקן לפני החלה`});}}
   const dedupe=(items)=>{const seen=new Set();return items.filter((item)=>{const key=[item.code,item.date||'',item.class_id||'',item.employee_id||'',item.start_time||item.time||'',item.message||''].join('|');if(seen.has(key))return false;seen.add(key);return true;});};validation.errors=dedupe(validation.errors);validation.warnings=dedupe(validation.warnings);
   const coverageGaps=(base.coverageGaps||[]).filter((gap)=>validation.errors.some((item)=>item.code===gap.code&&item.date===gap.date&&item.class_id===gap.class_id&&(!item.time||shortTime(item.time)===shortTime(gap.start_time))));
   const reviewSuggestions=(base.reviewSuggestions||[]).filter((suggestion)=>{
@@ -282,7 +285,7 @@ module.exports = async function handler(req, res) {
         db().from('hadas_schedule_changes').select('*').eq('week_start', weekStart).is('published_revision', 'null').order('created_at'),
         db().from('hadas_schedule_acknowledgements').select('*').eq('week_start', weekStart),
         fullScheduleViewer ? db().from('hadas_requests').select('requester_id,request_date,request_end_date,request_type,status').lte('request_date', weekEnd) : Promise.resolve({ data:[], error:null }),
-        fullScheduleViewer ? db().from('hadas_employees').select('id,full_name,active,fixed_day_off,is_schedulable,primary_class_id') : Promise.resolve({ data:[], error:null }),
+        fullScheduleViewer ? db().from('hadas_employees').select('id,full_name,active,fixed_day_off,is_schedulable,primary_class_id,started_at,ended_at') : Promise.resolve({ data:[], error:null }),
         fullScheduleViewer ? db().from('hadas_employee_weekly_patterns').select('*') : Promise.resolve({ data:[], error:null }),
         db().from('hadas_app_settings').select('*').eq('id', 1).maybeSingle(),
         db().from('hadas_calendar_events').select('id,title,description,event_date,event_type,is_general_day_off').eq('is_general_day_off', true).gte('event_date', weekStart).lte('event_date', weekEnd).order('event_date'),
@@ -503,18 +506,13 @@ module.exports = async function handler(req, res) {
     if (req.method === 'POST' && body.action === 'copy_previous') {
       const weekStart = getSunday(String(body.week_start));
       const mode = body.mode === 'merge' ? 'merge' : 'replace';
-      const previousStart = addDays(weekStart, -7);
-      const previous = assertDb(await db().from('hadas_shifts').select('*').gte('shift_date', previousStart).lte('shift_date', addDays(previousStart, 5)), 'לא ניתן לטעון שבוע קודם') || [];
+      const data=await loadAutomaticScheduleData(weekStart);
+      const previous=data.previousShifts;
       if (!previous.length) throw httpError(409, 'לא נמצאו שיבוצים בשבוע הקודם');
-      let existing = assertDb(await db().from('hadas_shifts').select('*').gte('shift_date', weekStart).lte('shift_date', addDays(weekStart, 5)), 'לא ניתן לבדוק את השבוע') || [];
-      if (mode === 'replace' && existing.length) {
-        await assertShiftsSafeToDelete(existing);
-        for (const shift of existing) await recordChange(caller, 'delete', shift, null);
-        assertDb(await db().from('hadas_shifts').delete().gte('shift_date', weekStart).lte('shift_date', addDays(weekStart, 5)), 'לא ניתן לנקות את השבוע');
-        existing = [];
-      }
-      const activeEmployees = assertDb(await db().from('hadas_employees').select('id').eq('active', true), 'לא ניתן לבדוק עובדים פעילים') || [];
-      const activeIds = new Set(activeEmployees.map((row) => row.id));
+      const existing=mode==='merge'?data.existingShifts:data.existingShifts.filter(row=>row.exchange_request_id);
+      if(mode==='replace'&&data.existingShifts.length)await assertShiftsSafeToDelete(data.existingShifts);
+      const closed=new Set(data.generalDaysOff.map(row=>row.event_date));
+      const activeById = new Map(data.employees.map(row=>[row.id,row]));
       const rows = [];
       let skipped = 0;
       for (const shift of previous) {
@@ -529,12 +527,21 @@ module.exports = async function handler(req, res) {
           public_note: shift.public_note,
           created_by: caller.employee.id,
         };
-        if (!activeIds.has(row.employee_id) || [...existing, ...rows].some((current) => rowsOverlap(current, row))) { skipped += 1; continue; }
+        const worker=activeById.get(row.employee_id);
+        if (!worker || worker.is_schedulable===false || shift.exchange_request_id || closed.has(row.shift_date)
+          || worker.started_at>row.shift_date || (worker.ended_at&&worker.ended_at<row.shift_date)
+          || autoAbsent(data.requests,row.employee_id,row.shift_date)
+          || autoPattern(data.patterns,row.employee_id,row.shift_date)?.day_type==='day_off'
+          || [...existing, ...rows].some(current=>rowsOverlap(current,row))) { skipped += 1; continue; }
         rows.push(row);
       }
       if (!rows.length) throw httpError(409, 'לא נמצאו שיבוצים שניתן להעתיק ללא התנגשות');
-      const inserted = assertDb(await db().from('hadas_shifts').insert(rows).select('*'), 'לא ניתן להעתיק את השבוע') || [];
-      for (const shift of inserted) await recordChange(caller, 'copy', null, shift);
+      // Commit the entire week and its change log together, even for a replacement.
+      const result=assertDb(await db().rpc('hadas_apply_automatic_schedule',{
+        p_week_start:weekStart,p_selected_dates:selectedDatesForWeek(weekStart),p_rows:rows,
+        p_actor_id:caller.employee.id,p_mode:mode==='merge'?'fill':'rebuild',
+      }),'לא ניתן להעתיק את השבוע');
+      const inserted=result.inserted;
       await audit(caller.employee.id, 'copy_previous', 'schedule', weekStart, { mode, count: inserted.length, skipped });
       await emitEvent('shifts');
       return send(res, 201, { ok: true, count: inserted.length, skipped });

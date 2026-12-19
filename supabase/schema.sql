@@ -299,6 +299,10 @@ create table if not exists public.hadas_requests (
   attachment_path text,
   attachment_name text,
   allow_schedule_on_day_off boolean not null default false,
+  application_snapshot jsonb,
+  available_fixed_day_weekdays integer[],
+  preferred_fixed_day_weekday integer,
+  cancellation_decided_by uuid,
   available_fixed_day_weekday smallint check (available_fixed_day_weekday is null or available_fixed_day_weekday between 0 and 5),
   attachment_type text,
   attachment_size integer,
@@ -433,6 +437,7 @@ create table if not exists public.hadas_calendar_events (
   description text,
   event_type text not null default 'other' check (event_type in ('holiday','meeting','training','birthday','activity','other')),
   event_date date not null,
+  is_general_day_off boolean not null default false,
   start_time time,
   end_time time,
   visibility text not null default 'all' check (visibility in ('all','managers','class','private')),
@@ -669,6 +674,7 @@ declare
   affected_shift public.hadas_shifts%rowtype;
   v_end_date date;
   v_week_start date;
+  original_rows jsonb:='[]';
 begin
   select * into r from public.hadas_requests where id=p_request_id for update;
   if not found then raise exception 'הבקשה לא נמצאה'; end if;
@@ -692,6 +698,7 @@ begin
         null,
         p_actor_id
       );
+      original_rows:=original_rows||jsonb_build_array(to_jsonb(affected_shift));
       delete from public.hadas_shifts where id=affected_shift.id;
     end loop;
 
@@ -805,7 +812,8 @@ begin
   end if;
 
   update public.hadas_requests
-  set status='applied', decided_by=p_actor_id, decided_at=now(), updated_at=now()
+  set status='applied', decided_by=p_actor_id, decided_at=now(), updated_at=now(),
+      application_snapshot=jsonb_build_object('before_shifts',original_rows,'after_shifts','[]'::jsonb)
   where id=p_request_id;
 end;
 $$;
@@ -1356,3 +1364,159 @@ revoke all on function public.hadas_library_publish(uuid,uuid) from public,anon,
 grant execute on function public.hadas_library_publish(uuid,uuid) to service_role;
 
 update public.hadas_app_meta set schema_version='0.40.0',app_version='0.40.0',updated_at=now() where id=1;
+
+-- Requires the request snapshot and cancellation migrations through 0.40.15.
+alter table public.hadas_shifts add column if not exists exchange_request_id uuid references public.hadas_requests(id);
+create unique index if not exists hadas_exchange_once on public.hadas_shifts(exchange_request_id,shift_date) where exchange_request_id is not null;
+
+-- Keep the installed version's existing attendance and approval guards.
+do $migration$
+declare
+  definition text := pg_get_functiondef('public.hadas_apply_automatic_schedule(date,date[],jsonb,uuid,text)'::regprocedure);
+  changed text;
+begin
+  if position('exchange_request_id' in definition)=0 then
+    changed:=regexp_replace(definition,'(delete from public[.]hadas_shifts[[:space:]]+where shift_date=any[(]p_selected_dates[)])','\1 and exchange_request_id is null','i');
+    if changed=definition then raise exception 'Unexpected automatic scheduling function'; end if;
+    execute changed;
+  end if;
+end $migration$;
+
+create or replace function public.hadas_check_employment() returns trigger
+language plpgsql set search_path=pg_catalog,public as $fn$
+begin
+  if exists(select from public.hadas_employees e where e.id=new.employee_id
+    and (new.shift_date<e.started_at or new.shift_date>e.ended_at)) then
+    raise exception 'התאריך מחוץ לתקופת העבודה של העובד';
+  end if;
+  return new;
+end $fn$;
+drop trigger if exists hadas_employment_guard on public.hadas_shifts;
+create trigger hadas_employment_guard before insert or update of employee_id,shift_date on public.hadas_shifts
+for each row execute function public.hadas_check_employment();
+
+-- The manager's decision, removal of the original shifts and creation of
+-- replacements are one transaction. Failure leaves the request pending.
+create or replace function public.hadas_exchange_day_off(p_request_id uuid,p_actor_id uuid,p_note text)
+returns jsonb language plpgsql set search_path=pg_catalog,public as $fn$
+declare
+  r public.hadas_requests%rowtype;
+  e public.hadas_employees%rowtype;
+  cfg public.hadas_app_settings%rowtype;
+  src public.hadas_shifts%rowtype;
+  added public.hadas_shifts%rowtype;
+  pattern public.hadas_employee_weekly_patterns%rowtype;
+  last_day date; wk date; d date; source_day date; wd int; room uuid;
+  t1 time; t2 time; replacements jsonb:='[]'; saved jsonb;
+begin
+  if not exists(select from public.hadas_users where employee_id=p_actor_id and active and role in ('admin','scheduler')) then
+    raise exception 'אין הרשאה להחלפה';
+  end if;
+  select * into r from public.hadas_requests where id=p_request_id for update;
+  if not found or r.status<>'pending' or r.request_type not in ('leave','day_off')
+    or not r.allow_schedule_on_day_off or (r.application_snapshot->>'exchange_requested') is distinct from 'true'
+    then raise exception 'הבקשה אינה ממתינה להחלפה'; end if;
+  select * into e from public.hadas_employees where id=r.requester_id for update;
+  if not found or not e.active or not e.is_schedulable or e.assignment_mode='no_schedule' or r.request_date<e.started_at then
+    raise exception 'העובד אינו זמין בתאריך זה';
+  end if;
+  select * into strict cfg from public.hadas_app_settings where id=1;
+  last_day:=coalesce(r.request_end_date,r.request_date);
+  if last_day<r.request_date or last_day>e.ended_at then raise exception 'טווח חופשה לא תקין'; end if;
+  if exists(select from public.hadas_shifts s where s.employee_id=e.id and s.shift_date between r.request_date and last_day
+    and (s.exchange_request_id is not null or exists(select from public.hadas_attendance where shift_id=s.id)
+    or exists(select from public.hadas_daily_operations where shift_id=s.id)
+    or exists(select from public.hadas_requests q where s.id in(q.shift_id,q.target_shift_id) and q.status in ('approved','pending','applied'))))
+    then raise exception 'יש שיבוץ מקושר לבקשה או לדיווח. יש לבדוק אותו לפני החלפה'; end if;
+  if exists(select from public.hadas_requests q where q.requester_id=e.id and q.status in ('approved','applied')
+    and q.request_type in ('leave','day_off','sick') and q.request_date<=last_day and coalesce(q.request_end_date,q.request_date)>=r.request_date)
+    then raise exception 'כבר קיימת היעדרות מאושרת בטווח'; end if;
+
+  -- Only the first and last weeks can contain an alternative outside the leave.
+  for wk in select distinct x from unnest(array[r.request_date-extract(dow from r.request_date)::int,
+    last_day-extract(dow from last_day)::int]) x order by x loop
+    perform pg_advisory_xact_lock(hashtextextended('hadas-auto-schedule:'||wk::text,0));
+    select * into src from public.hadas_shifts where employee_id=e.id
+      and shift_date between greatest(wk,r.request_date) and least(wk+5,last_day)
+      order by shift_date,start_time limit 1 for update;
+    select p.* into pattern from public.hadas_employee_weekly_patterns p
+      where p.employee_id=e.id and p.day_type='work' and wk+p.weekday between r.request_date and last_day
+      and not exists(select from public.hadas_calendar_events where event_date=wk+p.weekday and is_general_day_off)
+      order by p.weekday limit 1;
+    source_day:=coalesce(src.shift_date,wk+pattern.weekday);
+    if source_day is null then continue; end if;
+    if wk>=r.request_date and wk+5<=last_day then continue; end if;
+    for wd in select x from unnest(r.available_fixed_day_weekdays) x where x between 0 and 5
+      order by (x=r.preferred_fixed_day_weekday) desc,x loop
+      d:=wk+wd;
+      if d between r.request_date and last_day or d<e.started_at or d>e.ended_at
+        or not coalesce((select day_type='day_off' from public.hadas_employee_weekly_patterns where employee_id=e.id and weekday=wd),e.fixed_day_off=wd,false)
+        or exists(select from public.hadas_calendar_events where event_date=d and is_general_day_off)
+        or exists(select from public.hadas_shifts where employee_id=e.id and shift_date=d)
+        or exists(select from public.hadas_requests where requester_id=e.id and status in ('approved','applied')
+          and request_type in ('leave','day_off','sick') and d between request_date and coalesce(request_end_date,request_date))
+        then continue; end if;
+      select greatest(coalesce(src.start_time,pattern.start_time,e.default_start,cfg.opening_time),cfg.opening_time,max(requested_start) filter(where request_type='late_start')),
+        least(coalesce(src.end_time,pattern.end_time,e.default_end,cfg.closing_time),
+          case when wd=5 then cfg.friday_closing_time else cfg.closing_time end,min(requested_end) filter(where request_type='early_finish'))
+        into t1,t2 from public.hadas_requests where requester_id=e.id and request_date=d and status in ('approved','applied');
+      if t1>=t2 then continue; end if;
+      if (select count(distinct shift_date)>=e.max_work_days_per_week or
+          coalesce(sum(extract(epoch from end_time-start_time)),0)+extract(epoch from t2-t1)>e.max_weekly_hours*3600
+          from public.hadas_shifts where employee_id=e.id and shift_date between wk and wk+5
+          and shift_date not between r.request_date and last_day) then continue; end if;
+      select c.id into room from public.hadas_classes c
+        where c.active and (e.job_title !~ '(גננת|גנן)' or c.id=e.primary_class_id)
+          and not exists(select from public.hadas_employee_class_constraints k where k.employee_id=e.id and k.class_id=c.id
+            and k.constraint_type='forbidden' and coalesce(k.valid_from,d)<=d and coalesce(k.valid_to,d)>=d)
+          and (coalesce(cfg.max_daily_staff,0)=0 or not exists(
+            select from (select t1 as moment union select start_time from public.hadas_shifts
+              where shift_date=d and class_id=c.id and start_time>t1 and start_time<t2) points
+            where (select count(distinct employee_id) from public.hadas_shifts where class_id=c.id and shift_date=d
+              and start_time<=points.moment and end_time>points.moment)>=cfg.max_daily_staff))
+        order by (c.id=src.class_id) desc nulls last,(c.id=e.primary_class_id) desc nulls last,
+          (select count(*) from public.hadas_shifts where class_id=c.id and shift_date=d),c.sort_order,c.id limit 1;
+      if room is null then continue; end if;
+      insert into public.hadas_shifts(employee_id,shift_date,class_id,start_time,end_time,shift_role,status,created_by,exchange_request_id,public_note)
+      values(e.id,d,room,t1,t2,case when e.job_title ~ '(גננת|גנן)' then 'teacher'
+        when e.can_lead or e.job_title='סייעת מובילה' then 'lead' else 'staff' end,'draft',p_actor_id,r.id,'החלפת יום חופשי חד־פעמית')
+      returning * into added;
+      insert into public.hadas_schedule_changes(week_start,shift_id,change_type,after_data,created_by)
+        values(wk,added.id,'create',to_jsonb(added),p_actor_id);
+      replacements:=replacements||jsonb_build_array(to_jsonb(added));
+      exit;
+    end loop;
+    if exists(select from unnest(r.available_fixed_day_weekdays) x where wk+x not between r.request_date and last_day)
+      and not exists(select from public.hadas_shifts where exchange_request_id=r.id and shift_date between wk and wk+5)
+      then raise exception 'אין יום חלופי פנוי בשבוע המבוקש. יש לבדוק זמינות ושעות'; end if;
+  end loop;
+  if replacements='[]'::jsonb then raise exception 'לא נמצא יום חלופי פנוי באותו שבוע. יש לבדוק את ימי העבודה, השעות והחופשות'; end if;
+  update public.hadas_requests set status='approved',manager_note=p_note where id=r.id;
+  perform public.hadas_apply_approved_request(r.id,p_actor_id);
+  update public.hadas_requests q set application_snapshot=coalesce(q.application_snapshot,'{}')||jsonb_build_object('exchange_shifts',replacements)
+    where q.id=r.id returning to_jsonb(q) into saved;
+  return saved;
+end $fn$;
+revoke all on function public.hadas_exchange_day_off(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.hadas_exchange_day_off(uuid,uuid,text) to service_role;
+
+create or replace function public.hadas_undo_exchange() returns trigger
+language plpgsql set search_path=pg_catalog,public as $fn$
+declare item jsonb; current_row public.hadas_shifts%rowtype;
+begin
+  for item in select value from jsonb_array_elements(old.application_snapshot->'exchange_shifts') loop
+    select * into current_row from public.hadas_shifts where id=(item->>'id')::uuid and exchange_request_id=old.id for update;
+    if not found or (to_jsonb(current_row)-'status'-'updated_at') is distinct from (item-'status'-'updated_at')
+      or exists(select from public.hadas_requests where id<>old.id and current_row.id in (shift_id,target_shift_id) and status in ('pending','approved','applied'))
+      or exists(select from public.hadas_attendance where shift_id=current_row.id)
+      or exists(select from public.hadas_daily_operations where shift_id=current_row.id)
+      then raise exception 'השיבוץ החלופי השתנה או דווח. יש לבדוק אותו לפני ביטול'; end if;
+    insert into public.hadas_schedule_changes(week_start,shift_id,change_type,before_data,created_by)
+      values(current_row.shift_date-extract(dow from current_row.shift_date)::int,current_row.id,'delete',to_jsonb(current_row),coalesce(old.cancellation_decided_by,old.decided_by));
+    delete from public.hadas_shifts where id=current_row.id;
+  end loop;
+  return old;
+end $fn$;
+drop trigger if exists hadas_exchange_rollback on public.hadas_requests;
+create trigger hadas_exchange_rollback before delete on public.hadas_requests
+for each row when (old.application_snapshot ? 'exchange_shifts') execute function public.hadas_undo_exchange();
