@@ -1,4 +1,4 @@
-/* מערכת ניהול שיבוצים מעון הדס — גרסה 0.40.16 */
+/* מערכת ניהול שיבוצים מעון הדס — גרסה 0.40.17 */
 function resolveRoot(root = document) {
   if (typeof root === 'string') return document.querySelector(root);
   return root || null;
@@ -262,6 +262,7 @@ function setBusy(button, busy, text = 'שומר…') {
   } else {
     button.disabled = false;
     if (button.dataset.originalHtml) button.innerHTML = button.dataset.originalHtml;
+    delete button.dataset.originalHtml;
     button.removeAttribute('aria-busy');
     button.classList.remove('is-busy');
   }
@@ -423,7 +424,33 @@ function bindEvents() {
   $('#requestWorkflow').addEventListener('click', handleRequestSummaryClick);
   $('#swapCandidateSearch').addEventListener('input', debounce((event) => { state.swapCandidateSearch = event.target.value; renderSwapCandidateCards(); }, 100));
   $('#swapCandidateCards').addEventListener('click', handleSwapCandidateSelection);
-  $('#leaveDayOffField').addEventListener('change', syncFixedDayOffChoice);
+  $('#leaveDayOffField').addEventListener('change', event=>{
+    const form=$('#requestForm'), box=form.elements.pre_approved;
+    if(event.target.name==='allow_schedule_on_day_off'&&box&&!box.disabled&&isManager()&&!$('#requestRequesterField').classList.contains('hidden')){
+      if(event.target.value==='true'){
+        box.dataset.previous=String(box.checked);
+        box.checked=true;
+      }else if(box.dataset.previous!==undefined){
+        box.checked=box.dataset.previous==='true';
+        delete box.dataset.previous;
+      }
+      box.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    syncFixedDayOffChoice();
+  });
+  $('#requestForm').addEventListener('change',event=>{
+    if(event.target.name==='pre_approved'){
+      if(event.isTrusted)delete event.target.dataset.previous;
+      previewExchange();
+    }
+    $('#requestError').hidden=true;
+  });
+  $('#requestForm').addEventListener('invalid',event=>{
+    const field=event.target;
+    if(field.type==='hidden'||field.disabled)return;
+    const message={requester_id:'יש לבחור עובד',request_date:'יש לבחור תאריך',request_end_date:'יש לבחור תאריך סיום',target_employee_id:'יש לבחור עובד להחלפה'};
+    requestError(message[field.name]||field.validationMessage);
+  },true);
   $('#fixedDayOffOptions').addEventListener('click', handleFixedDayOffSelection);
   $$('input[name="request_type"]', $('#requestForm')).forEach((input) => input.addEventListener('change', updateRequestFields));
   $('#requestForm [name="request_date"]').addEventListener('change', handleRequestDateChange);
@@ -472,6 +499,12 @@ function bindEvents() {
   $('#employeeDefaultHoursChoice').addEventListener('click',handleWeeklyDefaultHoursChoice);
   $('#employeeForm').addEventListener('submit', saveEmployee);
   $('#requestForm').addEventListener('submit', saveRequest);
+  $('#requestForm').addEventListener('reset',event=>{
+    $('#requestError').hidden=true;
+    const box=event.currentTarget.elements.pre_approved;
+    if(box)delete box.dataset.previous;
+    event.currentTarget.scrollTop=0;
+  });
   $('#announcementForm').addEventListener('submit', saveAnnouncement);
   $('#taskForm').addEventListener('submit', saveTask);
   $('#calendarForm').addEventListener('submit', saveCalendarEvent);
@@ -650,6 +683,7 @@ async function fetchScheduleWeek(weekStart, { force = false, apply = true } = {}
   }
 }
 function prefetchAdjacentWeeks() {
+  if(state.activeTab!=='schedule'||document.hidden||navigator.connection?.saveData)return;
   const weeks = [addDays(state.weekStart, -7), addDays(state.weekStart, 7)];
   const run = () => weeks.forEach((week) => {
     const cached = state.weekCache.get(scheduleCacheKey(week));
@@ -775,8 +809,10 @@ function employeePickerHtml(name, selected = []) {
 function populateSelects() {
   const classOptions = state.classes.filter((item) => item.active).map((item) => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('');
   const employeeOptions = state.employees.filter((item) => item.active && item.is_schedulable !== false).map((item) => `<option value="${item.id}">${escapeHtml(item.full_name)} — ${escapeHtml(item.job_title)}</option>`).join('');
-  $('#shiftForm [name="class_id"]').innerHTML = classOptions;
-  $('#shiftForm [name="employee_id"]').innerHTML = employeeOptions;
+  if(!$('#shiftDialog').open){
+    $('#shiftForm [name="class_id"]').innerHTML = classOptions;
+    $('#shiftForm [name="employee_id"]').innerHTML = employeeOptions;
+  }
   // Preserve the in-progress class choice when background data refreshes.
   const employeeClassSelect = $('#employeeForm [name="primary_class_id"]');
   const selectedClassId = employeeClassSelect.value;
@@ -789,13 +825,15 @@ function populateSelects() {
     }
     employeeClassSelect.value=selectedClassId;
   }
-  $('#requestForm [name="target_employee_id"]').innerHTML = '<option value="">בחרו תאריך כדי לראות עובדים זמינים</option>';
-  $('#announcementForm [name="class_id"]').innerHTML = `<option value="">בחר כיתה</option>${classOptions}`;
-  $('#taskForm [name="target_id"]').innerHTML = `<option value="">בחר כיתה</option>${classOptions}`;
-  $('#calendarForm [name="class_id"]').innerHTML = `<option value="">ללא</option>${classOptions}`;
-  $('#announcementEmployeesField').innerHTML = employeePickerHtml('announcement_employee_ids');
-  $('#taskEmployeesField').innerHTML = employeePickerHtml('task_employee_ids');
+  if(!$('#requestDialog').open)$('#requestForm [name="target_employee_id"]').innerHTML = '<option value="">בחרו תאריך כדי לראות עובדים זמינים</option>';
+  if(!$('#announcementForm [name="class_id"]').closest('dialog')?.open)$('#announcementForm [name="class_id"]').innerHTML = `<option value="">בחר כיתה</option>${classOptions}`;
+  if(!$('#taskForm [name="target_id"]').closest('dialog')?.open)$('#taskForm [name="target_id"]').innerHTML = `<option value="">בחר כיתה</option>${classOptions}`;
+  if(!$('#calendarForm [name="class_id"]').closest('dialog')?.open)$('#calendarForm [name="class_id"]').innerHTML = `<option value="">ללא</option>${classOptions}`;
+  if(!$('#announcementEmployeesField').closest('dialog')?.open)$('#announcementEmployeesField').innerHTML = employeePickerHtml('announcement_employee_ids');
+  if(!$('#taskEmployeesField').closest('dialog')?.open)$('#taskEmployeesField').innerHTML = employeePickerHtml('task_employee_ids');
+  const classFilter=$('#employeeClassFilter').value;
   $('#employeeClassFilter').innerHTML = `<option value="all">כל הכיתות</option><option value="none">ללא כיתה</option>${classOptions}`;
+  if(classFilter&&[...$('#employeeClassFilter').options].some(o=>o.value===classFilter))$('#employeeClassFilter').value=classFilter;
 }
 function renderPanel(tab) {
   if (tab === 'library') return window.HadasLibrary?.open();
@@ -809,7 +847,7 @@ function renderPanel(tab) {
   if (tab === 'calendar') return renderCalendar();
   if (tab === 'employees' && isManager()) return renderEmployees();
 }
-function renderAll() { renderDashboard(); renderPanel(state.activeTab); renderNavBadges(); }
+function renderAll() { if(state.activeTab!=='dashboard')renderDashboard(); renderPanel(state.activeTab); renderNavBadges(); }
 function renderNavBadges() {
   const unread = state.announcements.filter((announcement) => announcement.requires_acknowledgement !== false && !state.announcementReads.some((read) => read.announcement_id === announcement.id && read.employee_id === state.profile.id)).length;
   const openTasks = activeTaskAssignments().length;
@@ -2666,7 +2704,11 @@ const REQUEST_HELP = {
   work:'משמרת ביום חופשי קבוע ופנוי, בשעות שתבחרו.'
 };
 function requestDateLabel(request) { return request.request_end_date && request.request_end_date !== request.request_date ? `${formatDate(request.request_date)} – ${formatDate(request.request_end_date)}` : formatDate(request.request_date); }
-function requestTargetEmployee(){const form=$('#requestForm');const requested=form?.elements.requester_id?.value;return requested&&requested!==state.profile?.id?employeeById(requested):state.profile;}
+function requestTargetEmployee(){
+  const form=$('#requestForm'), requested=form?.elements.requester_id?.value;
+  if(!$('#requestRequesterField').classList.contains('hidden')&&!requested)return null;
+  return requested&&requested!==state.profile?.id?employeeById(requested):state.profile;
+}
 function profileDayOffPatterns() {
   const target=requestTargetEmployee();
   const patterns = Array.isArray(target?.weekly_patterns) ? target.weekly_patterns : [];
@@ -2676,7 +2718,7 @@ function profileDayOffPatterns() {
 }
 function renderFixedDayOffOptions() {
   const days = profileDayOffPatterns(); const wrap=$('#fixedDayOffOptions'); const field=$('#fixedDayOffChoice');
-  if (!days.length) { wrap.innerHTML='<div class="small-note">לא מוגדר עבורך יום חופשי קבוע בכרטיס העובד.</div>'; field.classList.add('is-empty'); return; }
+  if (!days.length) { wrap.innerHTML=requestTargetEmployee()?'<div class="small-note">לא מוגדר יום חופשי קבוע בכרטיס העובד.</div>':'<div class="small-note">יש לבחור עובד בראש הטופס.</div>'; field.classList.add('is-empty'); return; }
   field.classList.remove('is-empty');
   wrap.innerHTML=days.map((day)=>`<button type="button" class="weekday-choice" aria-pressed="false" data-weekday="${day}"><strong>${DAY_NAMES[day]}</strong><small>יום חופשי קבוע</small></button>`).join('');
 }
@@ -2706,11 +2748,20 @@ function previewExchange(){
   const days=$$('.weekday-choice.selected','#fixedDayOffOptions').map(b=>Number(b.dataset.weekday));
   const preferred=form.elements.preferred_fixed_day_weekday.value;
   const dates=exchangeDates(start,end,days,preferred===''?null:Number(preferred));
-  const approval=document.getElementById('v026PreApprovedField');
-  if(approval)approval.style.display=days.length&&['leave','day_off'].includes(selectedRequestType())?'none':'';
-  const instant=isManager()&&!$('#requestRequesterField').classList.contains('hidden')&&form.elements.requester_id.value!==state.profile?.id;
-  preview.textContent=!days.length?'יש לבחור יום חלופי':!dates.length?'יש לבחור יום מחוץ לחופשה באותו שבוע':
-    (instant?'השינוי ייכנס מיד לטיוטה':'השינוי ייכנס לטיוטה לאחר אישור')+' · חופש '+requestDateLabel({request_date:start,request_end_date:end})+' · עבודה מתוכננת '+dates.map(d=>formatDate(d)).join(', ')+' (בכפוף לזמינות)';
+  const dateLabel=d=>DAY_NAMES[parseDateValue(d).getDay()]+' '+formatDate(d,{day:'2-digit',month:'2-digit'});
+  const approved=form.elements.pre_approved;
+  const instant=isManager()&&!$('#requestRequesterField').classList.contains('hidden')&&
+    form.elements.requester_id.value!==state.profile?.id&&(approved?.checked||form.elements.manager_apply_now.value==='true');
+  if(!days.length||!dates.length){
+    preview.hidden=!profileDayOffPatterns().length;
+    preview.textContent=!days.length?'יש לבחור יום חלופי':'יש לבחור יום מחוץ לחופשה באותו שבוע';
+    return;
+  }
+  preview.hidden=false;
+  const off=start===end?dateLabel(start):dateLabel(start)+' – '+dateLabel(end);
+  const work=dates.map(dateLabel).join(', ');
+  preview.innerHTML='<span>חופש<strong>'+escapeHtml(off)+'</strong></span><span>עבודה במקום<strong>'+escapeHtml(work)+'</strong></span><small>'+
+    (instant?'ההחלפה תיכנס מיד לטיוטה בכפוף לזמינות':'ההחלפה תיכנס לטיוטה לאחר אישור')+'</small>';
 }
 function exchangeDetails(request){
   const rows=request.application_snapshot?.exchange_shifts;
@@ -2733,7 +2784,8 @@ function syncDayOffPreference() {
   $$('.weekday-choice','#fixedDayOffOptions').forEach(button=>button.setAttribute('aria-pressed',String(button.classList.contains('selected'))));
 }
 function handleFixedDayOffSelection(event){
-  const button=event.target.closest('[data-weekday]');if(!button)return;
+  const button=event.target.closest('[data-weekday]');if(!button||profileDayOffPatterns().length===1)return;
+  $('#requestError').hidden=true;
   button.classList.toggle('selected');syncDayOffPreference();
 }
 function updateRequestDuration() {
@@ -2780,6 +2832,13 @@ function updateRequestFields() {
   $$('.swap-field').forEach((element)=>element.classList.toggle('hidden',type!=='swap'));
   $$('.sick-attachment').forEach((element)=>element.classList.toggle('hidden',type!=='sick'));
   $('#leaveDayOffField').classList.toggle('hidden',!['leave','day_off'].includes(type));
+  // Keep controls for inactive request types out of native validation and FormData.
+  form.elements.shift_id.disabled=!needsShift;
+  form.elements.request_end_date.disabled=!range;
+  form.elements.target_employee_id.disabled=type!=='swap';
+  form.elements.requested_start.disabled=!['late_start','work'].includes(type);
+  form.elements.requested_end.disabled=!['early_finish','work'].includes(type);
+  if(form.elements.sick_certificate)form.elements.sick_certificate.disabled=type!=='sick';
   form.elements.shift_id.required=needsShift; form.elements.target_employee_id.required=type==='swap'; form.elements.request_end_date.required=range;
   form.elements.requested_start.required=['late_start','work'].includes(type); form.elements.requested_end.required=['early_finish','work'].includes(type);
   $('.request-date-start span',form).textContent=range?'מתאריך':'תאריך';
@@ -2788,7 +2847,7 @@ function updateRequestFields() {
   if(type==='swap')loadSwapCandidates();
 }
 function updateRequestShiftOptions() {
-  const targetId=requestTargetEmployee()?.id||state.profile.id;
+  const targetId=requestTargetEmployee()?.id;
   const mine=state.shifts.filter((shift)=>shift.employee_id===targetId);
   $('#requestForm [name="shift_id"]').innerHTML=`<option value="">בחרו שיבוץ</option>${mine.map((shift)=>`<option value="${shift.id}">${formatDate(shift.shift_date)} · ${classById(shift.class_id)?.name||''} · ${trimTime(shift.start_time)}-${trimTime(shift.end_time)}</option>`).join('')}`;
 }
@@ -2808,19 +2867,32 @@ async function loadSwapCandidates(){
   catch(error){state.swapCandidates=[];renderSwapCandidateCards();hint.textContent=error.message;}finally{state.swapCandidatesLoading=false;}
 }
 function fileToDataUrl(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('לא ניתן לקרוא את הקובץ'));reader.readAsDataURL(file);});}
+function requestError(message){
+  const error=$('#requestError');
+  error.textContent=message;
+  error.hidden=false;
+  error.scrollIntoView({block:'nearest'});
+}
 async function saveRequest(event){
   event.preventDefault();const form=event.currentTarget;const button=form.querySelector('button[value="default"]');const data=formObject(form);data.request_type=selectedRequestType();delete data.sick_certificate;
+  if(button.disabled)return;
+  $('#requestError').hidden=true;
   if(data.request_type==='work'&&!window.HadasWork?.validateSubmission(data))return;
   const onBehalf=isManager()&&!$('#requestRequesterField').classList.contains('hidden'); if(!onBehalf)delete data.requester_id; data.apply_now=onBehalf&&String(data.manager_apply_now)==='true'; delete data.manager_apply_now;
   if(!['leave','sick'].includes(data.request_type))delete data.request_end_date;
   data.allow_schedule_on_day_off=['leave','day_off'].includes(data.request_type)&&String(data.allow_schedule_on_day_off)==='true';
-  if(data.allow_schedule_on_day_off&&onBehalf&&data.requester_id!==state.profile.id)data.apply_now=true;
-  if(data.allow_schedule_on_day_off&&!data.available_fixed_day_weekday)return showToast('יש לבחור איזה יום חופשי קבוע ניתן לנצל','error');
+  if(onBehalf&&!data.requester_id)return requestError('יש לבחור עובד לפני השליחה');
+  if(['leave','day_off'].includes(data.request_type)){
+    data.pre_approved=Boolean(onBehalf&&data.requester_id!==state.profile.id&&
+      (form.elements.pre_approved?.checked||data.apply_now));
+    data.apply_now=data.pre_approved;
+  }
+  if(data.allow_schedule_on_day_off&&!data.available_fixed_day_weekday)return requestError('יש לבחור יום חופשי קבוע להחלפה');
   data.available_fixed_day_weekdays=data.allow_schedule_on_day_off?$$('.weekday-choice.selected','#fixedDayOffOptions').map(b=>Number(b.dataset.weekday)):[];
   if(data.allow_schedule_on_day_off&&!exchangeDates(data.request_date,data.request_end_date||data.request_date,data.available_fixed_day_weekdays,null).length)
-    return showToast('יש לבחור יום חלופי מחוץ לטווח החופשה באותו שבוע','error');
+    return requestError('יש לבחור יום חלופי מחוץ לטווח החופשה באותו שבוע');
   if(!data.allow_schedule_on_day_off){delete data.available_fixed_day_weekday;data.preferred_fixed_day_weekday=null;}
-  const file=form.elements.sick_certificate.files?.[0];if(file?.size>3*1024*1024)return showToast('אישור המחלה חייב להיות עד 3MB','error');
+  const file=data.request_type==='sick'?form.elements.sick_certificate.files?.[0]:null;if(file?.size>3*1024*1024)return showToast('אישור המחלה חייב להיות עד 3MB','error');
   setBusy(button,true,'שולח…');try{
     if(file){data.attachment_data=await fileToDataUrl(file);data.attachment_name=file.name;}
     const result=await apiFetch('/api/requests',{method:'POST',body:{action:'create',...data},timeout:20000});
@@ -2833,11 +2905,15 @@ async function saveRequest(event){
     }
     if(result?.exchange_error)showToast('הבקשה נשמרה בהמתנה. '+result.exchange_error,'error');
     else if(result?.request?.application_snapshot?.exchange_shifts)showToast('יום החופש הוחלף בטיוטת השיבוץ','success');
+    else if(data.allow_schedule_on_day_off&&result?.request?.status==='pending')showToast('הבקשה ממתינה לאישור. השיבוץ נשאר ללא שינוי','success');
     else if(data.request_type==='work'&&result?.shift_id)showToast('הבקשה אושרה ונוצר שיבוץ בטיוטה','success');
     else if(data.request_type==='work'&&result?.approval_error)showToast('הבקשה נשמרה כממתינה, אך לא נוצר שיבוץ: '+result.approval_error,'error');
     else showToast(data.request_type==='swap'?'הבקשה נשלחה לאישור העובד שנבחר':'הבקשה נשלחה','success');
     setTimeout(()=>refreshAll().catch(()=>{}),0);
-  }catch(error){showToast(error.message,'error');}finally{setBusy(button,false);}
+  }catch(error){
+    if($('#requestDialog').open)requestError(error.message);
+    else showToast(error.message,'error');
+  }finally{setBusy(button,false);}
 }
 function leaveCancellationActions(request) {
   if(request.request_type!=='leave')return '';
@@ -3282,6 +3358,7 @@ async function setCalendarMonth(date, { force = false } = {}) {
 }
 function changeCalendarMonth(delta) { return setCalendarMonth(addMonths(state.calendarMonth, delta)); }
 function prefetchCalendarMonths() {
+  if(state.activeTab!=='calendar'||document.hidden||navigator.connection?.saveData)return;
   const months = [addMonths(state.calendarMonth, -1), addMonths(state.calendarMonth, 1)];
   const run = () => months.forEach((date) => {
     const key = monthParam(date);

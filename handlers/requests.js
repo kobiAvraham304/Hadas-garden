@@ -183,7 +183,7 @@ module.exports = async function handler(req,res) {
         throw error;
       }
       let exchangeError=null;
-      if(onBehalf&&payload.allow_schedule_on_day_off){
+      if(onBehalf&&payload.allow_schedule_on_day_off&&body.apply_now===true){
         const result=await db().rpc('hadas_exchange_day_off',{p_request_id:request.id,p_actor_id:caller.employee.id,p_note:null});
         if(result.error)exchangeError=result.error.message||'לא ניתן לבצע החלפה';
         else request=result.data;
@@ -212,6 +212,11 @@ module.exports = async function handler(req,res) {
           push:true,pushUrl:`/?push=request&id=${encodeURIComponent(request.id)}`,
           pushTag:`hadas-request-${request.id}`,
         },caller.employee.id));
+      }
+      if(onBehalf&&payload.allow_schedule_on_day_off&&request.status==='pending'){
+        postCreateTasks.push(notifyManagers({type:'request',title:'החלפת יום חופשי ממתינה לאישור',
+          message:exchangeError||'הוזנה בקשת החלפה עבור עובד ללא אישור מראש.',
+          entityType:'request',entityId:request.id,actionRequired:true}));
       }
       await Promise.all(postCreateTasks);
       let finalRequest=request;
