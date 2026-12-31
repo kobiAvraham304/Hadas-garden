@@ -7,7 +7,7 @@ const {generateAutomaticSchedule}=require('../lib/auto-schedule');
 const {buildScheduleAvailability}=require('../lib/schedule');
 const app=fs.readFileSync(require.resolve('../app.js'),'utf8');
 const ui={};
-for(const name of ['dateISO','parseDateValue','addDays','startOfWeek','exchangeDates','regularStaffCounts','onStaffDate']){
+for(const name of ['dateISO','parseDateValue','addDays','startOfWeek','exchangeDates','regularStaffCounts','dayOffComparison','onStaffDate']){
   const source=app.slice(app.indexOf('function '+name+'('));
   vm.runInNewContext(source.slice(0,source.indexOf('\nfunction ')),ui);
 }
@@ -52,4 +52,29 @@ test('an accepted exchange authorizes only the actual date, not all alternatives
     application_snapshot:{exchange_shifts:[{shift_date:'2026-12-22'}]}};
   assert.equal(fixedDayWorkAuthorization([r],'w',weekStart),null);
   assert.equal(fixedDayWorkAuthorization([r],'w','2026-12-22'),r);
+});
+const regular=(id,primary_class_id,...days)=>({id,primary_class_id,active:true,assignment_mode:'fixed',weekly_patterns:days.map(weekday=>({weekday,day_type:'work'}))});
+test('room coverage takes priority over a larger garden total, then garden breaks ties',()=>{
+  const employees=[regular('a','c',0,2),regular('b','c',0,2),regular('d','d',2,3),regular('e','d',3),regular('f','d',3),regular('g','d',3)];
+  const view=ui.dayOffComparison(employees,'','c','',weekStart);
+  assert.deepEqual([...view.room],[2,0,2,0,0,0]);
+  assert.deepEqual([...view.garden],[2,0,3,4,0,0]);
+  assert.deepEqual([...view.best],[2]);
+  assert.deepEqual([...ui.dayOffComparison(employees,'','d','',weekStart).best],[3]);
+});
+test('exclude the edited employee and use today for an older start date',()=>{
+  const employees=[regular('self','c',2),regular('other','c',0,0,2),{...regular('expired','c',2),ended_at:'2026-11-01'}];
+  const view=ui.dayOffComparison(employees,'self','c','2026-01-01',weekStart);
+  assert.deepEqual([...view.room],[1,0,1,0,0,0]);
+  assert.deepEqual([...view.garden],[1,0,1,0,0,0]);
+  assert.deepEqual([...view.best],[0,2]);
+});
+test('future start, rotation, empty class and no available colleagues',()=>{
+  const employees=[{...regular('a','c',2),assignment_mode:'rotation'},{...regular('b','d',1,2),started_at:'2027-01-01'}];
+  const view=ui.dayOffComparison(employees,'','c','2027-01-01',weekStart);
+  assert.equal(view.roomMax,0);
+  assert.deepEqual([...view.garden],[0,1,2,0,0,0]);
+  assert.deepEqual([...view.best],[2]);
+  assert.equal(ui.dayOffComparison(employees,'','','',weekStart).room,null);
+  assert.deepEqual([...ui.dayOffComparison(employees,'a','c','',weekStart).best],[]);
 });

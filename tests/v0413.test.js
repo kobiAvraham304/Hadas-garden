@@ -37,8 +37,8 @@ test('time fields allow 4 digit keyboard typing on desktop while preserving nati
  assert.match(s,/initializeWindows24HourFields\(\)/);
 });
 test('new version assets are aligned',()=>{
- assert.equal(require('../package.json').version,'0.40.19');
+ assert.equal(require('../package.json').version,'0.40.20');
  const html=read('index.html');
- for(const file of ['app.js?v=0419','work-ui-v0413.js?v=0419','styles.css?v=0419','patch-v025.js?v=0419'])assert.ok(html.includes(file));
- assert.match(read('patch-v025.js'),/const VERSION = '0\.40\.19'/);
+ for(const file of ['app.js?v=0420','work-ui-v0413.js?v=0420','styles.css?v=0420','patch-v025.js?v=0420'])assert.ok(html.includes(file));
+ assert.match(read('patch-v025.js'),/const VERSION = '0\.40\.20'/);
 });

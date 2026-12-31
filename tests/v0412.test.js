@@ -19,8 +19,8 @@ test('weekly PDF and weekly/monthly image exports await font loading',()=>{
   assert.match(app.slice(from,to),/await ensureScheduleExportFont\(\)/);
  }
 });
-test('0.40.19 version is consistent',()=>{
- assert.equal(require('../package.json').version,'0.40.19');
- assert.match(html,/app\.js\?v=0419/);
- assert.match(fs.readFileSync('patch-v025.js','utf8'),/const VERSION = '0\.40\.19'/);
+test('0.40.20 version is consistent',()=>{
+ assert.equal(require('../package.json').version,'0.40.20');
+ assert.match(html,/app\.js\?v=0420/);
+ assert.match(fs.readFileSync('patch-v025.js','utf8'),/const VERSION = '0\.40\.20'/);
 });

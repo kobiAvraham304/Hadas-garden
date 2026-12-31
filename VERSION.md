@@ -1,3 +1,7 @@
+# 0.40.20
+
+Compare regular class and garden staffing when adding or editing employees. Exclude the employee being edited and allow explicit day-off swaps.
+
 # 0.40.19
 
 Keep fixed-day permission when moving an existing shift between classrooms on the same day. Check destination restrictions and show the visible assignment on linked exchanges.
