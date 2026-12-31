@@ -1,4 +1,4 @@
-/* מערכת ניהול שיבוצים מעון הדס — גרסה 0.40.19 */
+/* מערכת ניהול שיבוצים מעון הדס — גרסה 0.40.20 */
 function resolveRoot(root = document) {
   if (typeof root === 'string') return document.querySelector(root);
   return root || null;
@@ -2452,8 +2452,8 @@ function syncEmployeeAssignmentFields() {
   if(help) help.textContent=assignment.value==='fixed'?'כיתה קבועה ולאחר מכן סדר עדיפות לשאר הכיתות.':assignment.value==='rotation'?'עובר/ת בין כיתות לפי סדר העדיפות שהוגדר.':'משלימ/ת מקום: מסמנים באילו ימים זמינה ובמידת הצורך גם מגבלת מספר ימי עבודה בשבוע.';
   const classHelp = $('#primaryClassField small');
   if (classHelp) classHelp.textContent = teacher ? 'גננת ניתנת לשיבוץ רק בכיתה הקבועה שלה. המערכת תחסום שיבוץ לכיתה אחרת.' : 'הכיתה תוצג בכרטיס העובד ובשיבוץ.';
-  recommendDayOff();
   if (!schedulingDisabled) renderWeeklyPatternFields({ assignment_mode: assignment.value, default_start: form.elements.default_start.value, default_end: form.elements.default_end.value, weekly_patterns: patternsBefore });
+  recommendDayOff();
   if(!schedulingDisabled && !managerTitle && !teacher) renderConstraintFields(employeeById(form.elements.id.value)||{id:form.elements.id.value,primary_class_id:form.elements.primary_class_id.value,assignment_mode:assignment.value});
 }
 function onStaffDate(employee, date) {
@@ -2463,39 +2463,88 @@ function regularStaffCounts(employees, date) {
   const counts = Array(6).fill(0);
   for (const employee of employees) {
     if (!employee.active || employee.is_schedulable === false || employee.assignment_mode === 'no_schedule' || !onStaffDate(employee,date)) continue;
-    for (const pattern of employee.weekly_patterns || []) {
-      if (pattern.day_type === 'work' && pattern.weekday >= 0 && pattern.weekday < 6) counts[pattern.weekday]++;
-    }
+    const days=new Set((employee.weekly_patterns || []).filter(row=>row.day_type==='work').map(row=>Number(row.weekday)));
+    for(const day of days) if(Number.isInteger(day) && day>=0 && day<6) counts[day]++;
   }
   return counts;
 }
+function dayOffComparison(employees,employeeId,classId,start,today) {
+  const date=start>today?start:today;
+  const others=employees.filter(e=>!employeeId || e.id!==employeeId);
+  const garden=regularStaffCounts(others,date);
+  const room=classId?regularStaffCounts(others.filter(e=>e.primary_class_id===classId && (!e.assignment_mode || e.assignment_mode==='fixed')),date):null;
+  const roomMax=room?Math.max(...room):0;
+  const gardenMax=Math.max(...garden);
+  const days=garden.map((_,i)=>i);
+  const candidates=days.filter(day=>!roomMax || room[day]===roomMax);
+  const bestTotal=Math.max(...candidates.map(day=>garden[day]));
+  const best=bestTotal?candidates.filter(day=>garden[day]===bestTotal):[];
+  return {date,room,garden,roomMax,gardenMax,best};
+}
 function recommendDayOff() {
   const form=$('#employeeForm'), box=$('#offRecommendation');
-  box.hidden=Boolean(form.elements.id.value)||form.elements.assignment_mode.value==='no_schedule';
+  const fields=form.elements, mode=fields.assignment_mode.value;
+  box.hidden=mode==='no_schedule';
   if(box.hidden)return;
-  const counts=regularStaffCounts(state.employees,form.elements.started_at.value||dateISO(new Date()));
-  const max=Math.max(...counts);
-  box.textContent=max?'יום חופשי מומלץ לפי ימי העבודה הקבועים במעון · ':'אין מספיק נתוני צוות להמלצה';
-  counts.forEach((count,day)=>{
-    if(!max||count!==max)return;
-    const button=document.createElement('button');
-    button.type='button'; button.className='secondary-btn';
-    button.textContent=DAY_NAMES[day]+' · '+count+(count===1?' עובד':' עובדים');
-    button.onclick=()=>{
+  const fixed=mode==='fixed'?fields.primary_class_id.value:'';
+  const classId=fixed || box.dataset.previewClass || '';
+  const today=dateISO(new Date());
+  const {date,room,garden,roomMax,gardenMax,best}=dayOffComparison(state.employees,fields.id.value,classId,fields.started_at.value,today);
+  const patterns=collectWeeklyPatterns();
+  const off=patterns.filter(p=>p.day_type==='day_off').map(p=>p.weekday);
+  const names=days=>days.map(d=>DAY_NAMES[d]).join(' / ');
+  const roomName=escapeHtml(classById(classId)?.name||'הכיתה');
+  const peakDays=garden.flatMap((n,i)=>n===gardenMax?[i]:[]);
+  const explanation=roomMax?'עדיפות לכיתה, ובשוויון למעון.':classId?'אין נתוני צוות קבוע בכיתה. ההמלצה לפי המעון.':'ההמלצה לפי המעון. אפשר לבחור כיתה להשוואה.';
+  const title=!best.length?'אין מספיק נתונים להמלצה':best.length===6?'כל הימים שווים בכיסוי הצוות':'מומלץ לחופש · '+names(best);
+  const preview=fixed?'':'<select aria-label="כיתה להשוואה בלבד" data-preview><option value="">כל המעון</option>'+state.classes.filter(c=>c.active).map(c=>
+    '<option value="'+escapeHtml(c.id)+'" '+(c.id===classId?'selected':'')+'>השוואה לכיתת '+escapeHtml(c.name)+'</option>').join('')+'</select>';
+  const rows=garden.map((count,day)=>{
+    const top=best.includes(day)&&best.length<6;
+    const selected=off.includes(day);
+    return '<div class="off-line'+(top?' off-top':'')+'"><span>'+DAY_NAMES[day]+(selected?'<small>חופשי</small>':'')+'</span>'+
+      '<b>'+(room?room[day]:'—')+'</b><b>'+count+'</b><span>'+(top?'מומלץ':'')+'</span></div>';
+  }).join('');
+  const choices=best.length===6&&off.length?[]:best.filter(d=>!off.includes(d));
+  const replace=off.length&&choices.length?'<select data-previous aria-label="יום חופשי להחלפה">'+
+    (off.length>1?'<option value="">איזה יום להחליף?</option>':'')+
+    off.map(d=>'<option value="'+d+'">במקום '+DAY_NAMES[d]+'</option>').join('')+
+    '<option value="add">הוספת יום חופשי</option></select>':'';
+  const buttons=choices.map(d=>'<button type="button" data-off="'+d+'" '+(off.length>1?'disabled':'')+'>בחירת '+DAY_NAMES[d]+'</button>').join('');
+  box.innerHTML='<div class="off-title"><strong>'+title+'</strong>'+preview+'</div>'+
+    '<p>'+explanation+(gardenMax&&roomMax&&!best.some(d=>garden[d]===gardenMax)?' הצוות במעון הכי גדול ביום '+names(peakDays)+'.':'')+'</p>'+
+    '<div class="off-line off-head"><span>יום</span><span>'+(room?'כיתת '+roomName:'כיתה')+'</span><span>במעון</span><span></span></div>'+rows+
+    '<p>הטבלה מציגה את הצוות הקבוע'+(date>today?' נכון ל־'+escapeHtml(formatDate(date)):'')+', ללא העובד שבכרטיס וללא שיבוצים לפי צורך. חופשות חד־פעמיות אינן מובאות בחשבון.</p>'+
+    (buttons?'<div class="off-actions">'+replace+buttons+'</div><p>בהחלפה, היום הקודם יחזור ליום עבודה. השינוי ייכנס לתוקף בשמירת הכרטיס.</p>':
+      best.length?'<strong>היום החופשי המסומן כבר מתאים להמלצה.</strong>':'');
+  const previewSelect=$('[data-preview]',box);
+  if(previewSelect)previewSelect.onchange=()=>{box.dataset.previewClass=previewSelect.value;recommendDayOff();};
+  const previous=$('[data-previous]',box);
+  if(previous)previous.onchange=()=>$$('[data-off]',box).forEach(b=>b.disabled=!previous.value);
+  for(const button of $$('[data-off]',box))button.onclick=()=>{
+    const old=previous?.value;
+    if(old==='')return;
+    const setDay=(day,type)=>{
       const select=$('.weekly-pattern-row[data-weekday="'+day+'"] .weekly-day-type');
-      select.value='day_off';select.dispatchEvent(new Event('change',{bubbles:true}));
-      select.focus();
+      select.value=type;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      return select;
     };
-    box.append(button);
-  });
-  if(max)box.append(' · לחיצה תסמן את היום כחופשי. שאר הימים יישארו כפי שהוגדרו.');
+    if(old!=null&&old!=='add')setDay(old,'work');
+    setDay(button.dataset.off,'day_off').focus();
+  };
 }
 function openEmployeeDialog(employee = {}) {
   const form = $('#employeeForm'); form.reset();
   form.elements.id.value = employee.id || '';
   form.elements.started_at.value=employee.started_at||'';
   form.elements.started_at.required=!employee.id||Boolean(employee.started_at);
+  delete $('#offRecommendation').dataset.previewClass;
   form.elements.started_at.onchange=recommendDayOff;
+  form.elements.primary_class_id.onchange=recommendDayOff;
+  $('#weeklyPatternFields').onchange=event=>{
+    if(event.target.matches('.weekly-day-type'))recommendDayOff();
+  };
   form.elements.full_name.value = employee.full_name || '';
   form.elements.phone.value = employee.phone || '';
   const titleSelect = form.elements.job_title;

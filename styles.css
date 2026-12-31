@@ -1502,3 +1502,22 @@ body :is(.primary-btn,.secondary-btn,.ghost-btn,.danger-btn,.nav-btn,.filter-chi
 #requestForm #fixedDayOffChoice:has(.weekday-choice:only-child)>strong,
 #requestForm #fixedDayOffChoice:has(.weekday-choice:only-child)>#fixedDayOffOptions {display:none}
 #requestForm #exchangePreview[hidden]{display:none}
+
+/* Weekly staffing comparison in employee cards */
+.off-comparison{margin:12px 0 18px;padding:14px;border:1px solid #dcdaf2;border-radius:16px;background:#fff;color:#28264b;font-size:.88rem;line-height:1.5}
+.off-comparison[hidden]{display:none}
+.off-title,.off-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.off-title strong{font-size:1rem;color:#483196}
+.off-comparison p{margin:6px 0 10px;font-size:.8rem;color:#535773}
+.off-comparison p:last-child{margin-bottom:0}
+.off-line{display:grid;grid-template-columns:1.3fr 1fr 1fr .85fr;align-items:center;text-align:center;padding:6px 5px;min-height:34px;border-bottom:1px solid #eeeef6;font-variant-numeric:tabular-nums}
+.off-line span:first-child{text-align:start;padding-inline-start:4px}
+.off-line small{display:inline-block;color:#5b4f90;background:#eeeafd;border-radius:6px;font-size:.7rem;padding:1px 5px;margin-inline-start:5px}
+.off-head{color:#656781;font-size:.78rem;font-weight:700}
+.off-top{background:#e1f7ee;color:#095749;border-radius:9px;font-weight:800;border-color:transparent}
+.off-top span:last-child{font-size:.75rem}
+.off-actions{justify-content:flex-start}
+#offRecommendation select,#offRecommendation button{width:auto;max-width:100%;min-height:42px;border-radius:10px;font-size:.86rem;padding:7px 12px;margin:0}
+#offRecommendation button{background:#523bb0;color:white;font-weight:700;border:none;cursor:pointer}
+#offRecommendation button:disabled{opacity:.52;cursor:default}
+@media(max-width:520px){.off-comparison{padding:9px;font-size:.81rem}.off-line{padding:5px 0}.off-line small{display:block;width:fit-content;margin:1px 0}.off-actions>*{flex:1 1 auto}#offRecommendation select{font-size:16px}}
